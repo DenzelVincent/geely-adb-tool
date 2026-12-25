@@ -52,28 +52,6 @@ def save_remembered_endpoint(host: str, endpoint: str) -> None:
         pass
 
 
-def scan_adb_hosts(
-    prefix: str = HOTSPOT_SUBNET_PREFIX,
-    port: int = ADB_PORT,
-    workers: int = 64,
-    timeout: float = 0.25,
-) -> list[str]:
-    def probe(ip: str) -> str | None:
-        try:
-            with socket.create_connection((ip, port), timeout=timeout):
-                return ip
-        except OSError:
-            return None
-
-    hosts = [f"{prefix}{index}" for index in range(2, 255)]
-    found: list[str] = []
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        for ip in pool.map(probe, hosts):
-            if ip:
-                found.append(ip)
-    return found
-
-
 def is_valid_hotspot_host(ip: str, prefix: str = HOTSPOT_SUBNET_PREFIX) -> bool:
     if not ip.startswith(prefix):
         return False
@@ -106,6 +84,17 @@ def arp_hotspot_ips(prefix: str = HOTSPOT_SUBNET_PREFIX) -> list[str]:
     return parse_arp_hotspot_ips(text, prefix)
 
 
+def probe_port(host: str, port: int, timeout: float = 0.35) -> bool:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.settimeout(timeout)
+        return sock.connect_ex((host, port)) == 0
+    except OSError:
+        return False
+    finally:
+        sock.close()
+
+
 def scan_open_ports(
     host: str,
     port_start: int = WIRELESS_DEBUG_PORT_START,
@@ -117,16 +106,7 @@ def scan_open_ports(
     def probe(port: int) -> int | None:
         if stop_event is not None and stop_event.is_set():
             return None
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        try:
-            sock.settimeout(timeout)
-            if sock.connect_ex((host, port)) == 0:
-                return port
-        except OSError:
-            return None
-        finally:
-            sock.close()
-        return None
+        return port if probe_port(host, port, timeout) else None
 
     found: list[int] = []
     with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -415,7 +395,7 @@ class ConnectionWorker(QThread):
             if client_count > 0:
                 self._set_status(
                     "info",
-                    f"热点已开启（SSID: {ssid}），已接入 {client_count} 台设备，正在探测 ADB 端口 5555…",
+                    f"热点已开启（SSID: {ssid}），已接入 {client_count} 台设备，正在扫描可用 ADB 端口…",
                 )
             else:
                 self._set_status("info", f"热点已开启（SSID: {ssid}），等待车机连接热点…")
@@ -430,9 +410,13 @@ class ConnectionWorker(QThread):
         generation = self._scan_generation
         cancel = threading.Event()
         self._scan_cancel = cancel
-        self._log("info", f"开始后台探测 {ip} 的无线调试端口（32768-60999）…")
+        self._log("info", f"开始后台扫描 {ip} 的可用 ADB 端口…")
 
         def work() -> None:
+            if not cancel.is_set() and probe_port(ip, ADB_PORT):
+                if not cancel.is_set() and generation == self._scan_generation:
+                    self._log("info", f"在 {ip} 发现开放端口：{ADB_PORT}")
+                    self._queue.put(("endpoint", f"{ip}:{ADB_PORT}"))
             ports = scan_open_ports(ip, stop_event=cancel)
             if cancel.is_set() or generation != self._scan_generation:
                 return
@@ -453,14 +437,6 @@ class ConnectionWorker(QThread):
             remembered = self._remembered.get(ip)
             if remembered and remembered not in candidates:
                 candidates.append(remembered)
-        for ip in hotspot_ips:
-            endpoint = f"{ip}:{ADB_PORT}"
-            if endpoint not in candidates:
-                candidates.append(endpoint)
-        for ip in scan_adb_hosts():
-            endpoint = f"{ip}:{ADB_PORT}"
-            if endpoint not in candidates:
-                candidates.append(endpoint)
         mdns = self.adb.run(["mdns", "services"], timeout=5, log=False)
         if mdns.ok:
             for endpoint in parse_mdns_services(mdns.output):
@@ -474,7 +450,7 @@ class ConnectionWorker(QThread):
         now = time.monotonic()
         if self._connect_candidates(candidates, now):
             return
-        # 5555 不通时，后台探测无线调试的随机端口
+        # 没有已知端口时，先在后台扫描可用 ADB 端口再连接
         for ip in hotspot_ips:
             self._maybe_start_port_scan(ip, now)
 
