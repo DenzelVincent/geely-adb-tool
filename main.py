@@ -34,10 +34,23 @@ def run_smoke_checks(window, toggle_hotspot: bool = False) -> bool:
         if toggle_hotspot:
             was_on = status.get("state") == "on"
             start_ok, start_msg, start_status = hotspot.start_hotspot()
-            lines.append(f"hotspot_start_ok={start_ok} msg={start_msg} state={start_status.get('state')}")
+            lines.append(
+                f"hotspot_start_ok={start_ok} msg={start_msg} state={start_status.get('state')} "
+                f"password={start_status.get('password')} simple={start_status.get('simple_password')}"
+            )
             stop_ok, stop_msg, stop_status = hotspot.stop_hotspot()
-            lines.append(f"hotspot_stop_ok={stop_ok} msg={stop_msg} state={stop_status.get('state')}")
-            ok = ok and start_ok and stop_ok and start_status.get("state") == "on" and stop_status.get("state") == "off"
+            lines.append(
+                f"hotspot_stop_ok={stop_ok} msg={stop_msg} state={stop_status.get('state')} "
+                f"password={stop_status.get('password')}"
+            )
+            ok = (
+                ok
+                and start_ok
+                and stop_ok
+                and start_status.get("state") == "on"
+                and stop_status.get("state") == "off"
+                and bool(start_status.get("simple_password"))
+            )
             if was_on:
                 hotspot.start_hotspot()
     except Exception as exc:
@@ -55,7 +68,6 @@ def run_smoke_checks(window, toggle_hotspot: bool = False) -> bool:
 
 
 def main() -> int:
-    from PySide6.QtCore import QTimer
     from PySide6.QtGui import QFont
     from PySide6.QtWidgets import QApplication
 
@@ -78,10 +90,9 @@ def main() -> int:
     window.show()
     if smoke:
         ok = run_smoke_checks(window, toggle_hotspot="--smoke-toggle-hotspot" in sys.argv)
-        QTimer.singleShot(300, window.close)
-        QTimer.singleShot(500, app.quit)
-        code = app.exec()
-        return 0 if ok and code == 0 else 1
+        window.close()
+        app.processEvents()
+        return 0 if ok else 1
     return app.exec()
 
 

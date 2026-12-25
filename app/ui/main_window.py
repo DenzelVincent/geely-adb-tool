@@ -163,7 +163,7 @@ class MainWindow(QMainWindow):
         self.wifi_btn = QPushButton("WiFi ADB")
         self.wifi_btn.setObjectName("ModeButton")
         self.wifi_btn.setCheckable(True)
-        self.wifi_btn.setToolTip("打开 Windows 移动热点，等待车机连接并自动发现 ADB")
+        self.wifi_btn.setToolTip("打开 Windows 移动热点（自动设为简单密码 12345678），等待车机连接并自动发现 ADB")
         self.mode_group = QButtonGroup(self)
         self.mode_group.setExclusive(True)
         self.mode_group.addButton(self.wired_btn)
@@ -318,8 +318,9 @@ class MainWindow(QMainWindow):
         if status.get("state") == "on":
             ssid = status.get("ssid") or "未知"
             password = status.get("password") or "（系统未返回）"
+            simple_tag = "（简单密码）" if status.get("simple_password") else ""
             clients = int(status.get("client_count") or 0)
-            self.hotspot_label.setText(f"热点：{ssid} ｜ 密码：{password} ｜ 已接入 {clients} 台设备")
+            self.hotspot_label.setText(f"热点：{ssid} ｜ 密码：{password}{simple_tag} ｜ 已接入 {clients} 台设备")
         elif status:
             error = status.get("error") or "尚未开启"
             self.hotspot_label.setText(f"热点状态：{error}")

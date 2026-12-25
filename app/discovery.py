@@ -223,7 +223,9 @@ class ConnectionWorker(QThread):
         self._hotspot_started_by_tool = bool(ok and not was_on)
         if ok:
             ssid = status.get("ssid") or "未知"
-            self._log("ok", f"移动热点已开启：SSID {ssid}，等待车机连接")
+            password = status.get("password") or "（未设置）"
+            simple_tag = "（简单密码）" if status.get("simple_password") else ""
+            self._log("ok", f"移动热点已开启：{message}，SSID {ssid}，密码 {password}{simple_tag}")
             self._set_status("info", f"热点已开启（SSID: {ssid}），等待车机连接热点…")
         else:
             self._log("err", message)

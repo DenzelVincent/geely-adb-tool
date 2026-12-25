@@ -10,12 +10,19 @@ try:
     from winrt.windows.networking.networkoperators import (
         NetworkOperatorTetheringManager,
         TetheringOperationStatus,
+        TetheringWiFiAuthenticationKind,
     )
 except Exception as exc:  # pragma: no cover - 取决于运行环境
     NetworkInformation = None  # type: ignore[assignment]
     NetworkOperatorTetheringManager = None  # type: ignore[assignment]
     TetheringOperationStatus = None  # type: ignore[assignment]
+    TetheringWiFiAuthenticationKind = None  # type: ignore[assignment]
     _IMPORT_ERROR = str(exc)
+
+# Windows 移动热点 WinRT 接口只支持 WPA2 / WPA3，不支持无密码热点；
+# 因此统一设置为便于车机输入的 8 位简单密码，关闭热点时再恢复原配置。
+SIMPLE_PASSPHRASE = "12345678"
+_saved_config: dict[str, Any] | None = None
 
 
 _OPERATION_STATUS_TEXT = {
@@ -100,10 +107,69 @@ def _read_clients(manager: Any) -> list[dict[str, str]]:
     return clients
 
 
+def _apply_simple_password(manager: Any) -> str:
+    """把热点密码设为简单密码，并记录原配置以便关闭热点时恢复。"""
+    global _saved_config
+
+    async def _apply() -> str:
+        global _saved_config
+        config = manager.get_current_access_point_configuration()
+        current_pass = str(config.passphrase or "")
+        if current_pass == SIMPLE_PASSPHRASE:
+            return f"密码 {SIMPLE_PASSPHRASE}"
+        if _saved_config is None:
+            _saved_config = {
+                "ssid": str(config.ssid or ""),
+                "passphrase": current_pass,
+                "band": config.band,
+                "authentication_kind": config.authentication_kind,
+            }
+        if TetheringWiFiAuthenticationKind is not None:
+            try:
+                config.authentication_kind = TetheringWiFiAuthenticationKind.WPA2
+            except Exception:
+                pass
+        config.passphrase = SIMPLE_PASSPHRASE
+        await manager.configure_access_point_async(config)
+        check = manager.get_current_access_point_configuration()
+        if str(check.passphrase or "") == SIMPLE_PASSPHRASE:
+            return f"已设为简单密码 {SIMPLE_PASSPHRASE}"
+        return f"密码 {check.passphrase}"
+
+    try:
+        return _run(_apply(), timeout=20)
+    except Exception as exc:
+        return f"设置简单密码失败，沿用当前热点配置（{exc}）"
+
+
+def _restore_original_config(manager: Any) -> str:
+    global _saved_config
+    if not _saved_config:
+        return ""
+    saved = _saved_config
+
+    async def _apply() -> None:
+        config = manager.get_current_access_point_configuration()
+        if saved.get("ssid"):
+            config.ssid = saved["ssid"]
+        config.authentication_kind = saved["authentication_kind"]
+        if saved.get("passphrase") is not None:
+            config.passphrase = saved["passphrase"]
+        config.band = saved["band"]
+        await manager.configure_access_point_async(config)
+
+    try:
+        _run(_apply(), timeout=20)
+        _saved_config = None
+        return "已恢复原热点密码设置"
+    except Exception as exc:
+        return f"恢复原热点设置失败：{exc}"
+
+
 def get_status() -> dict[str, Any]:
     """读取 Windows 移动热点状态；失败时返回 available=False 与错误信息。"""
     if _IMPORT_ERROR:
-        return {"available": False, "state": "unknown", "ssid": "", "password": "", "clients": [], "error": _IMPORT_ERROR}
+        return {"available": False, "state": "unknown", "ssid": "", "password": "", "simple_password": False, "clients": [], "error": _IMPORT_ERROR}
     try:
         manager = _manager()
         state = _state_name(manager.tethering_operational_state)
@@ -118,18 +184,19 @@ def get_status() -> dict[str, Any]:
             "state": state,
             "ssid": ssid,
             "password": password,
+            "simple_password": bool(password) and password == SIMPLE_PASSPHRASE,
             "clients": clients,
             "client_count": client_count,
             "error": "",
         }
     except HotspotUnavailable as exc:
-        return {"available": False, "state": "unknown", "ssid": "", "password": "", "clients": [], "error": str(exc)}
+        return {"available": False, "state": "unknown", "ssid": "", "password": "", "simple_password": False, "clients": [], "error": str(exc)}
     except Exception as exc:
-        return {"available": False, "state": "unknown", "ssid": "", "password": "", "clients": [], "error": f"读取热点状态失败：{exc}"}
+        return {"available": False, "state": "unknown", "ssid": "", "password": "", "simple_password": False, "clients": [], "error": f"读取热点状态失败：{exc}"}
 
 
 def start_hotspot() -> tuple[bool, str, dict[str, Any]]:
-    """开启 Windows 移动热点，返回 (是否成功, 提示, 状态)。"""
+    """开启 Windows 移动热点，开启前把密码设为简单密码，返回 (是否成功, 提示, 状态)。"""
     if _IMPORT_ERROR:
         return False, f"Windows 移动热点接口不可用：{_IMPORT_ERROR}", get_status()
     try:
@@ -137,15 +204,19 @@ def start_hotspot() -> tuple[bool, str, dict[str, Any]]:
         state = _state_name(manager.tethering_operational_state)
         if state == "on":
             return True, "热点已处于开启状态", get_status()
+        password_note = _apply_simple_password(manager)
         result = _run(manager.start_tethering_async(), timeout=25)
         status_name = str(result.status).split(".")[-1].upper()
         if status_name in ("SUCCESS", "ALREADY_ON"):
             status = get_status()
-            return True, "热点已开启", status
+            return True, f"热点已开启（{password_note}）", status
         message = _status_text(result.status)
         extra = str(getattr(result, "additional_error_message", "") or "").strip()
         if extra:
             message = f"{message}（{extra}）"
+        restore_note = _restore_original_config(manager)
+        if restore_note:
+            message = f"{message}；{restore_note}"
         return False, f"开启热点失败：{message}", get_status()
     except HotspotUnavailable as exc:
         return False, str(exc), get_status()
@@ -154,18 +225,22 @@ def start_hotspot() -> tuple[bool, str, dict[str, Any]]:
 
 
 def stop_hotspot() -> tuple[bool, str, dict[str, Any]]:
-    """关闭 Windows 移动热点，返回 (是否成功, 提示, 状态)。"""
+    """关闭 Windows 移动热点并恢复原热点配置，返回 (是否成功, 提示, 状态)。"""
     if _IMPORT_ERROR:
         return False, f"Windows 移动热点接口不可用：{_IMPORT_ERROR}", get_status()
     try:
         manager = _manager()
         state = _state_name(manager.tethering_operational_state)
         if state == "off":
-            return True, "热点已关闭", get_status()
+            restore_note = _restore_original_config(manager)
+            message = "热点已关闭" + (f"（{restore_note}）" if restore_note else "")
+            return True, message, get_status()
         result = _run(manager.stop_tethering_async(), timeout=25)
         status_name = str(result.status).split(".")[-1].upper()
         if status_name in ("SUCCESS", "ALREADY_OFF"):
-            return True, "热点已关闭", get_status()
+            restore_note = _restore_original_config(manager)
+            message = "热点已关闭" + (f"（{restore_note}）" if restore_note else "")
+            return True, message, get_status()
         message = _status_text(result.status)
         extra = str(getattr(result, "additional_error_message", "") or "").strip()
         if extra:

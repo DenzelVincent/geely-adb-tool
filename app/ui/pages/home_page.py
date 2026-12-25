@@ -207,9 +207,10 @@ class HomePage(QWidget):
         elif hotspot.get("state") == "on":
             ssid = hotspot.get("ssid") or "未知"
             password = hotspot.get("password") or "（系统未返回）"
+            simple_tag = "（简单密码）" if hotspot.get("simple_password") else ""
             clients = int(hotspot.get("client_count") or 0)
             self.hotspot_value.setText(f"已开启 · {ssid}")
-            self.hotspot_sub.setText(f"密码：{password} · 已接入 {clients} 台设备")
+            self.hotspot_sub.setText(f"密码：{password}{simple_tag} · 已接入 {clients} 台设备")
         else:
             error = hotspot.get("error") or "等待开启"
             self.hotspot_value.setText("未开启")
