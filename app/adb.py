@@ -64,6 +64,23 @@ class AdbClient:
             self._adb = str(paths.adb_path())
         except Exception:
             self._adb = "adb"
+        self._env = self._build_env()
+
+    @staticmethod
+    def _build_env() -> dict[str, str]:
+        env = os.environ.copy()
+        try:
+            data_dir = paths.app_data_dir()
+            android_home = data_dir / ".android"
+            android_home.mkdir(parents=True, exist_ok=True)
+            tmp_dir = data_dir / "tmp"
+            tmp_dir.mkdir(parents=True, exist_ok=True)
+            env["ANDROID_USER_HOME"] = str(android_home)
+            env["TMP"] = str(tmp_dir)
+            env["TEMP"] = str(tmp_dir)
+        except OSError:
+            pass
+        return env
 
     @property
     def adb_path(self) -> str:
@@ -106,6 +123,7 @@ class AdbClient:
                 capture_output=True,
                 timeout=timeout,
                 creationflags=CREATE_NO_WINDOW,
+                env=self._env,
             )
             duration = time.perf_counter() - start
             res = AdbResult(
@@ -156,6 +174,7 @@ class AdbClient:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 creationflags=CREATE_NO_WINDOW,
+                env=self._env,
             )
         except OSError as exc:
             duration = time.perf_counter() - start
@@ -229,6 +248,7 @@ class AdbClient:
                 capture_output=True,
                 timeout=timeout,
                 creationflags=CREATE_NO_WINDOW,
+                env=self._env,
             )
             duration = time.perf_counter() - start
             err = _decode(proc.stderr)

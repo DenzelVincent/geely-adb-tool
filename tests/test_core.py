@@ -421,6 +421,53 @@ class DownloaderTests(unittest.TestCase):
             self.assertFalse(dest.with_name(dest.name + ".part").exists())
 
 
+class PortablePathsTests(unittest.TestCase):
+    def test_env_override(self):
+        import os
+        import pathlib
+        import tempfile
+        from unittest import mock
+
+        from app import paths
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"GEELY_ADB_DATA_DIR": tmp}):
+                self.assertEqual(paths.app_data_dir(), pathlib.Path(tmp))
+                self.assertEqual(paths.exports_dir("apk"), pathlib.Path(tmp) / "exports" / "apk")
+
+    def test_frozen_uses_sibling_adb_tool(self):
+        import os
+        import pathlib
+        import tempfile
+        from unittest import mock
+
+        from app import paths
+
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = pathlib.Path(tmp) / "GeelyAdbTool.exe"
+            exe.write_bytes(b"")
+            env = {key: value for key, value in os.environ.items() if key != "GEELY_ADB_DATA_DIR"}
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(
+                paths, "is_frozen", return_value=True
+            ), mock.patch.object(paths.sys, "executable", str(exe)):
+                self.assertEqual(paths.app_data_dir(), pathlib.Path(tmp) / "adb_tool")
+
+    def test_adb_env_uses_portable_dirs(self):
+        import pathlib
+        import tempfile
+        from unittest import mock
+
+        from app import adb, paths
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
+            paths, "app_data_dir", return_value=pathlib.Path(tmp)
+        ):
+            env = adb.AdbClient._build_env()
+            self.assertEqual(env["ANDROID_USER_HOME"], str(pathlib.Path(tmp) / ".android"))
+            self.assertEqual(env["TMP"], str(pathlib.Path(tmp) / "tmp"))
+            self.assertEqual(env["TEMP"], str(pathlib.Path(tmp) / "tmp"))
+
+
 class AppSortTests(unittest.TestCase):
     def test_third_party_first_then_system(self):
         from app.ui.pages.apps_page import sort_apps

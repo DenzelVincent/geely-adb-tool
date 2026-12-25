@@ -4,7 +4,7 @@ import os
 from datetime import datetime
 from typing import Any, Callable
 
-from PySide6.QtCore import Qt, QStandardPaths
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..widgets import Card, make_button
-from ... import commands, parsers
+from ... import commands, parsers, paths
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
@@ -238,8 +238,8 @@ class BasicCommandsPage(QWidget):
         serial = self.host.require_device()
         if not serial:
             return
-        pictures = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.PicturesLocation) or os.path.expanduser("~")
-        default_path = os.path.join(pictures, f"车机截图_{datetime.now().strftime('%Y%m%d_%H%M%S')}.png")
+        default_dir = str(paths.exports_dir("screenshots"))
+        default_path = os.path.join(default_dir, f"车机截图_{datetime.now().strftime('%Y%m%d_%H%M%S')}.png")
         local_path, _ = QFileDialog.getSaveFileName(self, "保存车机截图", default_path, "PNG 图片 (*.png)")
         if not local_path:
             return
@@ -325,7 +325,7 @@ class BasicCommandsPage(QWidget):
         self._run("查看 ADB 版本与设备", work, require_device=False)
 
     def _export_diag(self) -> None:
-        default_dir = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation) or os.path.expanduser("~")
+        default_dir = str(paths.exports_dir("diagnostics"))
         default_path = os.path.join(default_dir, f"车机诊断_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt")
         save_path, _ = QFileDialog.getSaveFileName(self, "导出诊断日志", default_path, "文本文件 (*.txt)")
         if not save_path:

@@ -815,9 +815,7 @@ class AppsPage(QWidget):
         if not package:
             self.host.warn("未选择应用", "请先在左侧列表选择一个应用。")
             return
-        default_dir = os.path.join(os.path.expanduser("~"), "Downloads")
-        if not os.path.isdir(default_dir):
-            default_dir = os.path.expanduser("~")
+        default_dir = str(paths.exports_dir("apk"))
         default_path = os.path.join(default_dir, f"{package}.apk")
         local_path, _ = QFileDialog.getSaveFileName(self, "导出 APK 到本地", default_path, "APK 文件 (*.apk)")
         if not local_path:

@@ -108,7 +108,7 @@ resources/              图标等资源
 
 ## 注意
 
-- 打包运行的首次启动会把内置 platform-tools 复制到 `%LOCALAPPDATA%\GeelyAdbGui\platform-tools\` 供复用。
+- 便携模式：打包运行的数据统一放在 exe 同级的 `adb_tool\` 目录（platform-tools、logs、downloads、exports、app_labels.json、.android、tmp 等）；该目录不可写时回退到 `%LOCALAPPDATA%\GeelyAdbGui\`。也可通过环境变量 `GEELY_ADB_DATA_DIR` 指定数据目录；源码运行默认使用仓库根目录 `adb_tool\`。
 - Windows 移动热点接口不支持无密码，工具开启热点前会把热点名称设为 `Geely-ADB-Tool`、密码设为 `12345678`，关闭热点时恢复原热点配置。
 - 有线 ADB 模式下，车机屏幕需点击允许 USB 调试授权，否则设备会显示 `unauthorized`。
 - 项目验证覆盖本机逻辑、离屏界面与 adb 无设备错误处理，真实车机行为需实车验证。
