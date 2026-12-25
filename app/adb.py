@@ -257,8 +257,8 @@ class AdbClient:
             return []
         return parsers.parse_devices(res.stdout)
 
-    def connect(self, address: str, log: bool = True) -> AdbResult:
-        return self.run(["connect", address], timeout=15, log=log)
+    def connect(self, address: str, log: bool = True, timeout: float = 15) -> AdbResult:
+        return self.run(["connect", address], timeout=timeout, log=log)
 
     def disconnect(self, address: str | None = None, log: bool = True) -> AdbResult:
         args = ["disconnect"] + ([address] if address else [])

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import json
-import os
 import queue
 import re
 import socket
@@ -9,11 +7,11 @@ import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
+from typing import Any, Callable
 
 from PySide6.QtCore import QThread, Signal
 
-from . import hotspot, paths
+from . import hotspot
 from .adb import CREATE_NO_WINDOW, AdbClient
 
 HOTSPOT_SUBNET_PREFIX = "192.168.137."
@@ -21,35 +19,6 @@ ADB_PORT = 5555
 WIRELESS_DEBUG_PORT_START = 32768
 WIRELESS_DEBUG_PORT_END = 60999
 PORT_SCAN_TTL = 30.0
-REMEMBERED_ENDPOINTS_FILE = "wifi_endpoints.json"
-
-
-def load_remembered_endpoints() -> dict[str, str]:
-    try:
-        data = json.loads(
-            (paths.app_data_dir() / REMEMBERED_ENDPOINTS_FILE).read_text(encoding="utf-8")
-        )
-        if isinstance(data, dict):
-            return {str(key): str(value) for key, value in data.items() if key and value}
-    except Exception:
-        pass
-    return {}
-
-
-def save_remembered_endpoint(host: str, endpoint: str) -> None:
-    if not host or not endpoint:
-        return
-    data = load_remembered_endpoints()
-    if data.get(host) == endpoint:
-        return
-    data[host] = endpoint
-    try:
-        path = paths.app_data_dir() / REMEMBERED_ENDPOINTS_FILE
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, path)
-    except OSError:
-        pass
 
 
 def is_valid_hotspot_host(ip: str, prefix: str = HOTSPOT_SUBNET_PREFIX) -> bool:
@@ -102,18 +71,24 @@ def scan_open_ports(
     workers: int = 256,
     timeout: float = 0.35,
     stop_event: threading.Event | None = None,
+    on_found: Callable[[int], None] | None = None,
 ) -> list[int]:
-    def probe(port: int) -> int | None:
-        if stop_event is not None and stop_event.is_set():
-            return None
-        return port if probe_port(host, port, timeout) else None
-
+    lock = threading.Lock()
     found: list[int] = []
+
+    def probe(port: int) -> None:
+        if stop_event is not None and stop_event.is_set():
+            return
+        if not probe_port(host, port, timeout):
+            return
+        with lock:
+            found.append(port)
+        if on_found is not None:
+            on_found(port)
+
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        for port in pool.map(probe, range(port_start, port_end + 1)):
-            if port:
-                found.append(port)
-    return found
+        list(pool.map(probe, range(port_start, port_end + 1)))
+    return sorted(found)
 
 
 def parse_mdns_services(text: str) -> list[str]:
@@ -155,9 +130,9 @@ class ConnectionWorker(QThread):
         self._hotspot_status: dict[str, Any] = {}
         self._attempted: dict[str, float] = {}
         self._port_scan_times: dict[str, float] = {}
+        self._port_scan_running: set[str] = set()
         self._scan_generation = 0
         self._scan_cancel = threading.Event()
-        self._remembered = load_remembered_endpoints()
         self._last_devices: list[dict[str, Any]] = []
         self._last_status: tuple[str, str] = ("", "")
         self._next_poll = 0.0
@@ -203,13 +178,8 @@ class ConnectionWorker(QThread):
     def _cancel_port_scans(self) -> None:
         self._scan_generation += 1
         self._scan_cancel.set()
-
-    def _remember_endpoint(self, endpoint: str) -> None:
-        host = endpoint.rsplit(":", 1)[0]
-        if self._remembered.get(host) == endpoint:
-            return
-        self._remembered[host] = endpoint
-        save_remembered_endpoint(host, endpoint)
+        self._port_scan_running.clear()
+        self._port_scan_times.clear()
 
     # ---------- 主循环 ----------
     def run(self) -> None:
@@ -257,8 +227,8 @@ class ConnectionWorker(QThread):
             elif action == "connect":
                 self._manual_connect(command[1])
             elif action == "endpoint":
-                if self._mode == "wifi":
-                    endpoint = command[1]
+                generation, endpoint = command[1], command[2]
+                if self._mode == "wifi" and generation == self._scan_generation:
                     self._attempted.pop(endpoint, None)
                     self._connect_candidates([endpoint], time.monotonic())
             elif action == "refresh":
@@ -270,7 +240,6 @@ class ConnectionWorker(QThread):
         previous = self._mode
         self._mode = mode
         self._attempted.clear()
-        self._port_scan_times.clear()
         self._cancel_port_scans()
         self._emit_devices([])
         self._last_status = ("", "")
@@ -341,11 +310,9 @@ class ConnectionWorker(QThread):
         self._attempted[endpoint] = time.monotonic()
         if "connected to" in out.lower():
             self._log("ok", f"已连接 {endpoint}")
-            self._remember_endpoint(endpoint)
             self._cancel_port_scans()
             self._poll_devices(force_status=True)
         elif "already connected" in out.lower():
-            self._remember_endpoint(endpoint)
             self._cancel_port_scans()
             self._poll_devices(force_status=True)
         else:
@@ -404,27 +371,31 @@ class ConnectionWorker(QThread):
             self._set_status("error", f"热点未开启：{error}（可手动输入车机 IP 连接）")
 
     def _maybe_start_port_scan(self, ip: str, now: float) -> None:
+        if ip in self._port_scan_running:
+            return
         if now - self._port_scan_times.get(ip, 0.0) < PORT_SCAN_TTL:
             return
-        self._port_scan_times[ip] = now
+        self._port_scan_running.add(ip)
         generation = self._scan_generation
         cancel = threading.Event()
         self._scan_cancel = cancel
         self._log("info", f"开始后台扫描 {ip} 的可用 ADB 端口…")
 
-        def work() -> None:
-            if not cancel.is_set() and probe_port(ip, ADB_PORT):
-                if not cancel.is_set() and generation == self._scan_generation:
-                    self._log("info", f"在 {ip} 发现开放端口：{ADB_PORT}")
-                    self._queue.put(("endpoint", f"{ip}:{ADB_PORT}"))
-            ports = scan_open_ports(ip, stop_event=cancel)
+        def report(port: int) -> None:
             if cancel.is_set() or generation != self._scan_generation:
                 return
-            if ports:
-                joined = "、".join(str(port) for port in ports)
-                self._log("info", f"在 {ip} 发现开放端口：{joined}")
-                for port in ports:
-                    self._queue.put(("endpoint", f"{ip}:{port}"))
+            self._log("info", f"在 {ip} 发现开放端口：{port}")
+            self._queue.put(("endpoint", generation, f"{ip}:{port}"))
+
+        def work() -> None:
+            try:
+                if not cancel.is_set() and probe_port(ip, ADB_PORT):
+                    report(ADB_PORT)
+                scan_open_ports(ip, stop_event=cancel, on_found=report)
+            finally:
+                if generation == self._scan_generation:
+                    self._port_scan_running.discard(ip)
+                    self._port_scan_times[ip] = time.monotonic()
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -433,10 +404,6 @@ class ConnectionWorker(QThread):
             return
         hotspot_ips = [ip for ip in arp_hotspot_ips() if not ip.endswith(".1")]
         candidates: list[str] = []
-        for ip in hotspot_ips:
-            remembered = self._remembered.get(ip)
-            if remembered and remembered not in candidates:
-                candidates.append(remembered)
         mdns = self.adb.run(["mdns", "services"], timeout=5, log=False)
         if mdns.ok:
             for endpoint in parse_mdns_services(mdns.output):
@@ -462,11 +429,10 @@ class ConnectionWorker(QThread):
                 continue
             self._attempted[endpoint] = now
             self._log("info", f"发现潜在车机 ADB 端口：{endpoint}，尝试连接…")
-            res = self.adb.connect(endpoint, log=True)
+            res = self.adb.connect(endpoint, log=True, timeout=5)
             text = res.output.lower()
             if "connected to" in text or "already connected" in text:
                 self._log("ok", f"已自动连接车机：{endpoint}")
-                self._remember_endpoint(endpoint)
                 self._cancel_port_scans()
                 self._next_poll = 0.0
                 connected_any = True
