@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import paths
+from .. import __version__, paths
 from ..adb import AdbClient
 from ..discovery import ConnectionWorker
 from .async_utils import start_task
@@ -272,7 +272,7 @@ class MainWindow(QMainWindow):
             self.nav_list.addItem(item)
         self.nav_list.currentRowChanged.connect(self._on_nav_changed)
         sidebar_layout.addWidget(self.nav_list, 1)
-        version = QLabel("v1.0.0")
+        version = QLabel(f"v{__version__}")
         version.setObjectName("Muted")
         version.setAlignment(Qt.AlignmentFlag.AlignCenter)
         sidebar_layout.addWidget(version)
