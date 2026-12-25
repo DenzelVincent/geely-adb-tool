@@ -20,6 +20,7 @@ WIRELESS_DEBUG_PORT_START = 32768
 WIRELESS_DEBUG_PORT_END = 60999
 PORT_SCAN_TTL = 10.0
 SCAN_ROUND_TIMEOUT = 60.0
+SCAN_LOG_INTERVAL = 3.0
 
 
 def is_valid_hotspot_host(ip: str, prefix: str = HOTSPOT_SUBNET_PREFIX) -> bool:
@@ -162,6 +163,7 @@ class ConnectionWorker(QThread):
         self._scan_deadline = 0.0
         self._scan_timed_out = False
         self._scan_had_devices = False
+        self._next_scan_log = 0.0
         self._next_hotspot_restart = 0.0
         self._hotspot_restart_logged = False
 
@@ -214,9 +216,24 @@ class ConnectionWorker(QThread):
         self._scan_deadline = now + SCAN_ROUND_TIMEOUT
         self._scan_timed_out = False
         self._scan_had_devices = False
+        self._next_scan_log = now + SCAN_LOG_INTERVAL
         self._attempted.clear()
         self._cancel_port_scans()
         self.rescan_required.emit(False)
+
+    def _maybe_log_scan_heartbeat(self, now: float) -> None:
+        if self._scan_timed_out or self._scan_had_devices:
+            return
+        if now < self._next_scan_log or now >= self._scan_deadline:
+            return
+        self._next_scan_log = now + SCAN_LOG_INTERVAL
+        elapsed = max(0, int(now - (self._scan_deadline - SCAN_ROUND_TIMEOUT)))
+        remaining = max(0, int(self._scan_deadline - now))
+        if self._mode == "wifi":
+            text = f"ADB 扫描中（WiFi 端口）… 已用时 {elapsed} 秒，剩余 {remaining} 秒"
+        else:
+            text = f"ADB 扫描中（USB 设备）… 已用时 {elapsed} 秒，剩余 {remaining} 秒"
+        self._log("info", text)
 
     def _mark_scan_found(self) -> None:
         self._scan_had_devices = True
@@ -248,6 +265,7 @@ class ConnectionWorker(QThread):
                     break
                 now = time.monotonic()
                 if not self._scan_timed_out:
+                    self._maybe_log_scan_heartbeat(now)
                     if now >= self._next_poll:
                         self._poll_devices()
                         self._next_poll = now + 1.5

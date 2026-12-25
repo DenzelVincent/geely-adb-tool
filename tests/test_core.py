@@ -278,6 +278,24 @@ class ScanRoundTests(unittest.TestCase):
         self.assertFalse(worker._scan_timed_out)
         self.assertFalse(events[-1])
 
+    def test_scan_heartbeat_logs_every_three_seconds(self):
+        worker = discovery.ConnectionWorker(_FakeAdb([]), mode="wired")
+        logs = []
+        worker.log_message.connect(lambda level, message: logs.append((level, message)))
+        worker._start_scan_round(100.0)
+        worker._maybe_log_scan_heartbeat(102.0)
+        self.assertEqual(logs, [])
+        worker._maybe_log_scan_heartbeat(103.0)
+        self.assertEqual(len(logs), 1)
+        self.assertIn("已用时 3 秒，剩余 57 秒", logs[0][1])
+        worker._maybe_log_scan_heartbeat(104.0)
+        self.assertEqual(len(logs), 1)
+        worker._maybe_log_scan_heartbeat(106.0)
+        self.assertEqual(len(logs), 2)
+        worker._scan_had_devices = True
+        worker._maybe_log_scan_heartbeat(109.0)
+        self.assertEqual(len(logs), 2)
+
     def test_found_device_prevents_timeout_and_disconnect_restarts_round(self):
         import time
 
