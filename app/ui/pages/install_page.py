@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
     QFileDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QListWidgetItem,
@@ -27,7 +28,7 @@ GEELYTOOLBOX_URL = "https://dl.onepve.com/GeelyToolbox/GeelyToolbox.apk"
 CARSETTINGS_URL = "https://dl.onepve.com/GeelyToolbox/CarSettings_Android9_Geely_E02.apk"
 CARSETTINGS_NAME = "CarSettings_Android9_Geely_E02.apk"
 
-GUIDE_TEXT = (
+INSTALL_GUIDE_TEXT = (
     "安装前准备：\n"
     "1. 车机【电话】拨号盘输入首页实时工程暗码 → 工程模式打开【WiFi ADB】开关\n"
     "2. 顶部切换到【WiFi ADB】，车机连接工具热点（或车机连手机热点后手动输入车机 IP）\n"
@@ -37,7 +38,10 @@ GUIDE_TEXT = (
     "6. 重新连接后执行白名单放行：setprop sys.jsbd.apk_verify 1（本页勾选可自动执行）\n"
     "7. 在下方选择 GeelyToolbox.apk 的在线下载或本地 APK 文件，点击【下载并推送到车机】推送到 /sdcard/Download，"
     "再到车机【原生文件管理器】进 Download 点击安装。"
-    "严禁 ADB 静默安装，以免空调弹窗等原厂协议缺失。\n"
+    "严禁 ADB 静默安装，以免空调弹窗等原厂协议缺失。"
+)
+
+INIT_CONFIG_TEXT = (
     "初次运行与初始化配置（安装好助手后必看）：\n"
     "1. 首次打开缤越助手，按引导授予悬浮窗权限、开机自启与无障碍服务。\n"
     "2. 强烈建议第一个安装「原生系统设置」CarSettings_Android9_Geely_E02.apk（本页可勾选同时下载推送），"
@@ -63,15 +67,15 @@ class ApkSourceSelector(QWidget):
         self.online_radio.setToolTip(url)
         self.local_radio = QRadioButton("本地文件")
         top.addWidget(name_label)
-        top.addSpacing(8)
+        top.addStretch(1)
         top.addWidget(self.online_radio)
         top.addWidget(self.local_radio)
-        top.addStretch(1)
         layout.addLayout(top)
 
         self.url_label = QLabel(f"下载地址：{url}")
         self.url_label.setObjectName("Muted")
         self.url_label.setWordWrap(True)
+        self.url_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.url_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.url_label)
 
@@ -84,7 +88,8 @@ class ApkSourceSelector(QWidget):
         self.local_label.setWordWrap(True)
         choose_btn = make_button("选择本地 APK", "Secondary")
         choose_btn.clicked.connect(self._choose_local)
-        local_layout.addWidget(self.local_label, 1)
+        local_layout.addStretch(1)
+        local_layout.addWidget(self.local_label)
         local_layout.addWidget(choose_btn)
         layout.addWidget(self.local_row)
 
@@ -153,11 +158,22 @@ class InstallPage(QWidget):
 
         # GeelyToolbox 引导
         self.guide_card = Card("GeelyToolbox 安装引导（官方推荐流程）")
-        guide = QLabel(GUIDE_TEXT)
-        guide.setWordWrap(True)
-        guide.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        guide.setStyleSheet("line-height: 150%;")
-        self.guide_card.add(guide)
+        guide_row = QHBoxLayout()
+        guide_row.setSpacing(16)
+        left_guide = QLabel(INSTALL_GUIDE_TEXT)
+        right_guide = QLabel(INIT_CONFIG_TEXT)
+        for label in (left_guide, right_guide):
+            label.setWordWrap(True)
+            label.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+            label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            label.setStyleSheet("line-height: 150%;")
+        divider = QFrame()
+        divider.setFixedWidth(1)
+        divider.setStyleSheet("background: #e5e7eb;")
+        guide_row.addWidget(left_guide, 1)
+        guide_row.addWidget(divider)
+        guide_row.addWidget(right_guide, 1)
+        self.guide_card.add_layout(guide_row)
         layout.addWidget(self.guide_card)
 
         # 安装包选择
