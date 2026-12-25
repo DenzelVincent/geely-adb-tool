@@ -81,13 +81,20 @@ class AppsPage(QWidget):
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.setWordWrap(False)
+        self.table.setTextElideMode(Qt.TextElideMode.ElideMiddle)
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(30)
         header = self.table.horizontalHeader()
+        header.setStretchLastSection(False)
+        header.setMinimumSectionSize(48)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
+        self.table.setColumnWidth(1, 126)
+        self.table.setColumnWidth(2, 62)
+        self.table.setColumnWidth(3, 68)
         self.table.itemSelectionChanged.connect(self._on_selection_changed)
         splitter.addWidget(self.table)
 
@@ -96,6 +103,7 @@ class AppsPage(QWidget):
         detail_scroll.setWidgetResizable(True)
         detail_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         detail_scroll.setMinimumWidth(360)
+        self.detail_scroll = detail_scroll
         splitter.addWidget(detail_scroll)
         detail_widget = QWidget()
         detail_scroll.setWidget(detail_widget)
@@ -281,6 +289,7 @@ class AppsPage(QWidget):
             values = [app["package"], version_text, type_text, state_text]
             for col, value in enumerate(values):
                 item = QTableWidgetItem(value)
+                item.setToolTip(app["package"] if col == 0 else value)
                 if col == 0:
                     item.setData(Qt.ItemDataRole.UserRole, app["package"])
                 self.table.setItem(row, col, item)
@@ -332,6 +341,7 @@ class AppsPage(QWidget):
             return
         self._detail_req += 1
         request_id = self._detail_req
+        self.detail_scroll.verticalScrollBar().setValue(0)
         self.detail_pkg = package
         self.detail = None
         self.pkg_label.setText(package)
