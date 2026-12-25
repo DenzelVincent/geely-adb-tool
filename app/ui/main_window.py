@@ -56,6 +56,18 @@ STATE_TEXT = {
 }
 
 
+def choose_selected_serial(devices: list[dict[str, Any]], previous: str | None) -> str | None:
+    serials = [device["serial"] for device in devices]
+    connected = [device for device in devices if device.get("state") == "device"]
+    if previous in serials and (not connected or any(device["serial"] == previous for device in connected)):
+        return previous
+    if connected:
+        return connected[0]["serial"]
+    if devices:
+        return devices[0]["serial"]
+    return None
+
+
 class MainWindow(QMainWindow):
     log_signal = Signal(str, str)
 
@@ -371,14 +383,7 @@ class MainWindow(QMainWindow):
     def _on_devices_changed(self, devices: list[dict[str, Any]]) -> None:
         self.devices = list(devices)
         previous = self.selected_serial
-        serials = [device["serial"] for device in devices]
-        if previous in serials:
-            selected = previous
-        elif devices:
-            connected = [d for d in devices if d.get("state") == "device"]
-            selected = (connected[0] if connected else devices[0])["serial"]
-        else:
-            selected = None
+        selected = choose_selected_serial(devices, previous)
         self.selected_serial = selected
 
         self.device_combo.blockSignals(True)

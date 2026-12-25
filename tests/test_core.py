@@ -210,6 +210,56 @@ class ConnectResultTests(unittest.TestCase):
         self.assertEqual(kind, "failed")
         self.assertEqual(adb.disconnected, [self.ENDPOINT])
 
+    def test_failed_connect_clears_stale_record(self):
+        adb = _FakeAdb([], connect_output="failed to connect to '192.168.137.60:33151': Connection refused")
+        worker = discovery.ConnectionWorker(adb)
+        kind, _ = worker._connect_endpoint(self.ENDPOINT)
+        self.assertEqual(kind, "failed")
+        self.assertEqual(adb.disconnected, [self.ENDPOINT])
+
+    def test_poll_cleans_offline_wireless_records(self):
+        adb = _FakeAdb([{"serial": self.ENDPOINT, "state": "offline", "is_wireless": True}])
+        worker = discovery.ConnectionWorker(adb, mode="wifi")
+        worker._poll_devices()
+        self.assertEqual(worker._last_devices, [])
+        self.assertEqual(adb.disconnected, [self.ENDPOINT])
+
+    def test_poll_keeps_online_wireless_records(self):
+        device = {"serial": self.ENDPOINT, "state": "device", "is_wireless": True}
+        adb = _FakeAdb([device])
+        worker = discovery.ConnectionWorker(adb, mode="wifi")
+        worker._poll_devices()
+        self.assertEqual(worker._last_devices, [device])
+        self.assertEqual(adb.disconnected, [])
+
+
+class DeviceSelectionTests(unittest.TestCase):
+    def test_connected_preferred_over_previous_offline(self):
+        from app.ui.main_window import choose_selected_serial
+
+        devices = [
+            {"serial": "192.168.137.60:33151", "state": "offline"},
+            {"serial": "192.168.137.60:34639", "state": "device"},
+        ]
+        self.assertEqual(choose_selected_serial(devices, "192.168.137.60:33151"), "192.168.137.60:34639")
+
+    def test_keeps_previous_when_connected(self):
+        from app.ui.main_window import choose_selected_serial
+
+        devices = [{"serial": "a", "state": "device"}, {"serial": "b", "state": "device"}]
+        self.assertEqual(choose_selected_serial(devices, "b"), "b")
+
+    def test_keeps_previous_unauthorized_without_connected(self):
+        from app.ui.main_window import choose_selected_serial
+
+        devices = [{"serial": "a", "state": "unauthorized"}, {"serial": "b", "state": "offline"}]
+        self.assertEqual(choose_selected_serial(devices, "b"), "b")
+
+    def test_empty_devices(self):
+        from app.ui.main_window import choose_selected_serial
+
+        self.assertIsNone(choose_selected_serial([], "a"))
+
 
 class AppSortTests(unittest.TestCase):
     def test_third_party_first_then_system(self):

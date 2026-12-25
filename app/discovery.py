@@ -149,6 +149,7 @@ class ConnectionWorker(QThread):
         self._attempted: dict[str, float] = {}
         self._port_scan_times: dict[str, float] = {}
         self._port_scan_running: set[str] = set()
+        self._cleaned_offline: set[str] = set()
         self._scan_generation = 0
         self._scan_cancel = threading.Event()
         self._last_devices: list[dict[str, Any]] = []
@@ -258,6 +259,7 @@ class ConnectionWorker(QThread):
         previous = self._mode
         self._mode = mode
         self._attempted.clear()
+        self._cleaned_offline.clear()
         self._cancel_port_scans()
         self._emit_devices([])
         self._last_status = ("", "")
@@ -329,9 +331,8 @@ class ConnectionWorker(QThread):
             return "stale", out
         if kind == "connected":
             return "connected", out
-        if res.timed_out:
-            # 中止 adb connect 客户端后服务端可能残留离线记录，主动清理
-            self.adb.disconnect(endpoint, log=False)
+        # 连接失败或超时后，adb 服务端可能残留该端点的离线记录，主动清理
+        self.adb.disconnect(endpoint, log=False)
         return "failed", out
 
     def _manual_connect(self, address: str) -> None:
@@ -362,7 +363,18 @@ class ConnectionWorker(QThread):
         if self._mode == "wired":
             devices = [device for device in all_devices if not device["is_wireless"]]
         else:
-            devices = [device for device in all_devices if device["is_wireless"]]
+            devices = []
+            for device in all_devices:
+                if not device["is_wireless"]:
+                    continue
+                if device["state"] == "offline":
+                    serial = device["serial"]
+                    if serial not in self._cleaned_offline:
+                        self._cleaned_offline.add(serial)
+                        self._log("info", f"清理离线设备记录：{serial}")
+                    self.adb.disconnect(serial, log=False)
+                    continue
+                devices.append(device)
         self._emit_devices(devices)
         self._update_status_from_devices(devices, force_status)
 
