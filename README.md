@@ -14,6 +14,18 @@
 - **基础命令**：白名单放行、检查 Root、重启车机、重启 ADB 服务、截图保存 PNG、查看第三方应用、导出诊断日志。
 - **日志抽屉**：展示带时间戳、耗时、退出码的命令记录，支持清空、复制、导出；日志同时写入 `%LOCALAPPDATA%\GeelyAdbGui\logs\`。
 
+## 界面截图
+
+| 首页 | 设备信息 |
+| --- | --- |
+| <img src="docs/screenshoot/首页.png" alt="首页" width="420"> | <img src="docs/screenshoot/设备信息.png" alt="设备信息" width="420"> |
+| 安装应用 | 应用管理 |
+| <img src="docs/screenshoot/安装应用.png" alt="安装应用" width="420"> | <img src="docs/screenshoot/应用管理.png" alt="应用管理" width="420"> |
+| 文件管理 | 命令行 |
+| <img src="docs/screenshoot/文件管理.png" alt="文件管理" width="420"> | <img src="docs/screenshoot/命令行.png" alt="命令行" width="420"> |
+| 基础命令 | |
+| <img src="docs/screenshoot/基础命令.png" alt="基础命令" width="420"> | |
+
 ## 开发与运行
 
 要求 Windows 10/11、Python 3.10+。
@@ -72,7 +84,7 @@ app/
   ui/                   主窗口、各页面、通用组件与异步工具
 tests/                  单元测试
 vendor/platform-tools/  内置 adb 工具
-docs/                   设计文档
+docs/                   设计文档与界面截图
 resources/              图标等资源
 ```
 
