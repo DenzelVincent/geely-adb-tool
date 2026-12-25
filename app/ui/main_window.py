@@ -211,7 +211,7 @@ class MainWindow(QMainWindow):
         self.hotspot_label = QLabel("")
         self.hotspot_label.setObjectName("Muted")
         self.hotspot_label.setWordWrap(True)
-        manual_label = QLabel("手动连接车机 IP：")
+        manual_label = QLabel("手动连接 IP:端口：")
         manual_label.setObjectName("Muted")
         self.ip_edit = QLineEdit()
         self.ip_edit.setPlaceholderText("例如 192.168.137.10 或 192.168.137.10:40771（默认端口 5555）")
