@@ -114,6 +114,24 @@ def normalize_endpoint(address: str, default_port: int = ADB_PORT) -> str:
     return address
 
 
+def classify_connect_result(output: str, timed_out: bool = False) -> str:
+    text = (output or "").lower()
+    if timed_out:
+        return "failed"
+    if "already connected" in text:
+        return "already_connected"
+    if "connected to" in text:
+        return "connected"
+    return "failed"
+
+
+def endpoint_devices_state(devices: list[dict[str, Any]], endpoint: str) -> str:
+    for device in devices:
+        if device.get("serial") == endpoint:
+            return str(device.get("state") or "")
+    return ""
+
+
 class ConnectionWorker(QThread):
     devices_changed = Signal(list)
     status_changed = Signal(str, str)
@@ -298,6 +316,24 @@ class ConnectionWorker(QThread):
             error = status.get("error") or "热点未开启"
             self._set_status("error", f"热点未开启：{error}（可手动输入车机 IP 连接）")
 
+    def _connect_endpoint(self, endpoint: str, timeout: float = 5) -> tuple[str, str]:
+        res = self.adb.connect(endpoint, log=True, timeout=timeout)
+        out = res.output
+        kind = classify_connect_result(out, res.timed_out)
+        if kind == "already_connected":
+            state = endpoint_devices_state(self.adb.devices(), endpoint)
+            if state in ("device", "unauthorized"):
+                return "connected", out
+            self.adb.disconnect(endpoint, log=False)
+            self._log("info", f"{endpoint} 的旧连接已失效（状态：{state or '未知'}），已清理")
+            return "stale", out
+        if kind == "connected":
+            return "connected", out
+        if res.timed_out:
+            # 中止 adb connect 客户端后服务端可能残留离线记录，主动清理
+            self.adb.disconnect(endpoint, log=False)
+        return "failed", out
+
     def _manual_connect(self, address: str) -> None:
         had_port = ":" in (address or "")
         endpoint = normalize_endpoint(address)
@@ -305,20 +341,19 @@ class ConnectionWorker(QThread):
             self._set_status("error", "请输入车机 IP 地址，例如 192.168.137.10:5555")
             return
         self._set_status("info", f"正在连接 {endpoint}…")
-        res = self.adb.connect(endpoint, log=True)
-        out = res.output
+        kind, out = self._connect_endpoint(endpoint, timeout=15)
         self._attempted[endpoint] = time.monotonic()
-        if "connected to" in out.lower():
+        if kind == "connected":
             self._log("ok", f"已连接 {endpoint}")
             self._cancel_port_scans()
             self._poll_devices(force_status=True)
-        elif "already connected" in out.lower():
-            self._cancel_port_scans()
-            self._poll_devices(force_status=True)
         else:
-            detail = out or "无响应"
-            if not had_port:
-                detail += "（手机无线调试使用随机端口，请按设备屏幕显示的 IP:端口 填写）"
+            if kind == "stale":
+                detail = "adb 中残留的离线连接，已清理；请确认车机屏幕显示的 IP 和端口"
+            else:
+                detail = out or "无响应"
+                if not had_port:
+                    detail += "（手机无线调试使用随机端口，请按设备屏幕显示的 IP:端口 填写）"
             self._set_status("error", f"连接 {endpoint} 失败：{detail}")
         self._next_poll = 0.0
 
@@ -400,7 +435,7 @@ class ConnectionWorker(QThread):
         threading.Thread(target=work, daemon=True).start()
 
     def _scan_and_connect(self) -> None:
-        if any(device.get("state") == "device" for device in self._last_devices):
+        if any(device.get("state") in ("device", "unauthorized") for device in self._last_devices):
             return
         hotspot_ips = [ip for ip in arp_hotspot_ips() if not ip.endswith(".1")]
         candidates: list[str] = []
@@ -429,16 +464,14 @@ class ConnectionWorker(QThread):
                 continue
             self._attempted[endpoint] = now
             self._log("info", f"发现潜在车机 ADB 端口：{endpoint}，尝试连接…")
-            res = self.adb.connect(endpoint, log=True, timeout=5)
-            text = res.output.lower()
-            if "connected to" in text or "already connected" in text:
+            kind, _ = self._connect_endpoint(endpoint)
+            if kind == "connected":
                 self._log("ok", f"已自动连接车机：{endpoint}")
                 self._cancel_port_scans()
                 self._next_poll = 0.0
                 connected_any = True
                 break
-            else:
-                self._log("out", f"{endpoint} 连接未成功，稍后重试")
+            self._log("out", f"{endpoint} 连接未成功，稍后重试")
         return connected_any
 
     def _cleanup(self) -> None:

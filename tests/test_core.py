@@ -158,6 +158,59 @@ class DiscoveryFilterTests(unittest.TestCase):
             server.close()
 
 
+class _FakeAdb:
+    def __init__(self, devices, connect_output="", timed_out=False):
+        self._devices = devices
+        self.connect_output = connect_output
+        self.timed_out = timed_out
+        self.disconnected = []
+
+    def connect(self, address, log=True, timeout=15):
+        from app.adb import AdbResult
+
+        return AdbResult(["connect", address], 0, self.connect_output, "", 0.01, timed_out=self.timed_out)
+
+    def devices(self):
+        return list(self._devices)
+
+    def disconnect(self, address=None, log=True):
+        from app.adb import AdbResult
+
+        self.disconnected.append(address)
+        return AdbResult(["disconnect"], 0, "", "", 0.01)
+
+
+class ConnectResultTests(unittest.TestCase):
+    ENDPOINT = "192.168.137.60:33151"
+
+    def test_classify_output(self):
+        self.assertEqual(discovery.classify_connect_result("connected to 192.168.137.60:34639"), "connected")
+        self.assertEqual(discovery.classify_connect_result("already connected to 192.168.137.60:33151"), "already_connected")
+        self.assertEqual(discovery.classify_connect_result("failed to connect to '192.168.137.60:33151': Connection refused"), "failed")
+        self.assertEqual(discovery.classify_connect_result("", timed_out=True), "failed")
+
+    def test_stale_already_connected_is_not_success(self):
+        adb = _FakeAdb([{"serial": self.ENDPOINT, "state": "offline"}], connect_output=f"already connected to {self.ENDPOINT}")
+        worker = discovery.ConnectionWorker(adb)
+        generation = worker._scan_generation
+        self.assertFalse(worker._connect_candidates([self.ENDPOINT], 100.0))
+        self.assertEqual(adb.disconnected, [self.ENDPOINT])
+        self.assertEqual(worker._scan_generation, generation)
+
+    def test_online_already_connected_is_success(self):
+        adb = _FakeAdb([{"serial": self.ENDPOINT, "state": "device"}], connect_output=f"already connected to {self.ENDPOINT}")
+        worker = discovery.ConnectionWorker(adb)
+        self.assertTrue(worker._connect_candidates([self.ENDPOINT], 100.0))
+        self.assertEqual(adb.disconnected, [])
+
+    def test_timeout_clears_stale_record(self):
+        adb = _FakeAdb([], connect_output="", timed_out=True)
+        worker = discovery.ConnectionWorker(adb)
+        kind, _ = worker._connect_endpoint(self.ENDPOINT)
+        self.assertEqual(kind, "failed")
+        self.assertEqual(adb.disconnected, [self.ENDPOINT])
+
+
 class AppSortTests(unittest.TestCase):
     def test_third_party_first_then_system(self):
         from app.ui.pages.apps_page import sort_apps
