@@ -14,6 +14,18 @@ COLORS = {
     "error": "#ef4444",
 }
 
+STATE_COLORS = {
+    "device": COLORS["ok"],
+    "unauthorized": COLORS["warn"],
+    "offline": COLORS["error"],
+    "recovery": COLORS["accent_light"],
+    "authorizing": COLORS["accent_light"],
+}
+
+
+def state_color(state: str | None) -> str:
+    return STATE_COLORS.get(state or "", COLORS["muted"])
+
 QSS = """
 QMainWindow, QDialog {
     background: #111827;

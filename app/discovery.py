@@ -337,7 +337,7 @@ class ConnectionWorker(QThread):
             return
         offline = [device for device in devices if device["state"] == "offline"]
         if offline:
-            self._set_status("warn", "设备处于离线（offline）状态，请重新插拔数据线或在基础命令中重启 ADB 服务")
+            self._set_status("error", "设备处于离线（offline）状态，请重新插拔数据线或在基础命令中重启 ADB 服务")
             return
 
         if self._mode == "wired":

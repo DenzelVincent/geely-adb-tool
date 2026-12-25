@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Any, Callable
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QColor, QIcon
 from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
@@ -34,7 +34,7 @@ from .pages.files_page import FilesPage
 from .pages.home_page import HomePage
 from .pages.install_page import InstallPage
 from .pages.terminal_page import TerminalPage
-from .theme import QSS
+from .theme import QSS, state_color
 from .widgets import LogPanel, make_button
 
 PAGE_DEFS = [
@@ -355,6 +355,7 @@ class MainWindow(QMainWindow):
         colors = {"info": "#60a5fa", "ok": "#22c55e", "warn": "#f59e0b", "error": "#ef4444"}
         color = colors.get(level, "#9ca3af")
         self.status_dot.setStyleSheet(f"color: {color};")
+        self.status_text.setStyleSheet(f"color: {color};")
         self.status_text.setText(text)
 
     def _on_hotspot_changed(self, status: dict[str, Any]) -> None:
@@ -379,6 +380,7 @@ class MainWindow(QMainWindow):
         self.device_combo.clear()
         if not devices:
             self.device_combo.addItem("未发现设备", None)
+            self.device_combo.setItemData(0, QColor(state_color(None)), Qt.ItemDataRole.ForegroundRole)
             self.device_combo.setEnabled(False)
         else:
             self.device_combo.setEnabled(True)
@@ -387,6 +389,9 @@ class MainWindow(QMainWindow):
                 model = device.get("model") or device.get("device") or "车机设备"
                 state = STATE_TEXT.get(device.get("state", ""), device.get("state", ""))
                 self.device_combo.addItem(f"{model} · {device['serial']} [{state}]", device["serial"])
+                self.device_combo.setItemData(
+                    index, QColor(state_color(device.get("state"))), Qt.ItemDataRole.ForegroundRole
+                )
                 if device["serial"] == selected:
                     selected_index = index
             self.device_combo.setCurrentIndex(selected_index)

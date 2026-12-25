@@ -8,6 +8,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from ..widgets import Card, make_button
+from ..theme import state_color
 from ... import commands
 
 
@@ -190,6 +191,7 @@ class HomePage(QWidget):
             dev = connected[0]
             self.device_value.setText(dev.get("model") or dev["serial"])
             self.device_sub.setText(f"{dev['serial']} · 已连接")
+            device_state = "device"
         elif devices:
             dev = devices[0]
             state_text = {"unauthorized": "未授权，请在车机屏幕点允许", "offline": "离线，请重新插拔"}.get(
@@ -197,9 +199,14 @@ class HomePage(QWidget):
             )
             self.device_value.setText(dev.get("model") or dev["serial"])
             self.device_sub.setText(state_text)
+            device_state = dev.get("state", "")
         else:
             self.device_value.setText("未连接")
             self.device_sub.setText("等待车机接入")
+            device_state = ""
+        device_color = state_color(device_state)
+        self.device_value.setStyleSheet(f"color: {device_color};")
+        self.device_sub.setStyleSheet(f"color: {device_color};")
 
         if mode != "wifi":
             self.hotspot_value.setText("未使用")

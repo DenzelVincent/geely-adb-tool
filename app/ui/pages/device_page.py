@@ -7,6 +7,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from ..widgets import Card, make_button
+from ..theme import state_color
 from ... import parsers
 
 FIELDS = [
@@ -90,6 +91,8 @@ class DevicePage(QWidget):
         self._info = values
         for key, label in self.value_labels.items():
             label.setText(values.get(key, "—") or "—")
+        state = values.get("_state", "")
+        self.value_labels["state"].setStyleSheet(f"color: {state_color(state)};" if state else "")
 
     def _clear(self) -> None:
         self._loaded_serial = None
@@ -153,6 +156,7 @@ class DevicePage(QWidget):
             }
             info = {
                 "serial": serial,
+                "_state": device.get("state", ""),
                 "state": state_map.get(device.get("state", ""), device.get("state", "")),
                 "transport": "WiFi（网络 ADB）" if device.get("is_wireless") else "USB 数据线",
                 "manufacturer": props.get("ro.product.manufacturer", "—"),
