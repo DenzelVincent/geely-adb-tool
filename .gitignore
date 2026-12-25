@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+resources/app_preview.png
+vendor/platform-tools/adb.exe
+vendor/platform-tools/*.dll
+vendor/platform-tools/NOTICE.txt

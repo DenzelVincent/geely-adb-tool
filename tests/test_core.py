@@ -1,0 +1,141 @@
+import unittest
+from datetime import datetime
+
+from app import commands, parsers
+
+
+class EngineeringCodeTests(unittest.TestCase):
+    def test_padded_formulas(self):
+        codes = commands.engineering_codes(datetime(2026, 12, 25, 11, 30))
+        self.assertEqual(codes["plus10"], "#*222511")
+        self.assertEqual(codes["plus5"], "#*172511")
+
+    def test_midnight_and_noon_hour(self):
+        midnight = commands.engineering_codes(datetime(2026, 12, 25, 0, 5))
+        noon = commands.engineering_codes(datetime(2026, 12, 25, 12, 5))
+        self.assertEqual(midnight["plus10"], "#*222500")
+        self.assertEqual(noon["plus10"], "#*222512")
+
+    def test_afternoon_12h(self):
+        codes = commands.engineering_codes(datetime(2026, 9, 4, 18, 0))
+        self.assertEqual(codes["hour12"], 6)
+        self.assertEqual(codes["plus10"], "#*190406")
+        self.assertEqual(codes["plus5"], "#*140406")
+        self.assertEqual(codes["plus5_raw"], "#*1446")
+
+    def test_next_hour(self):
+        nxt = commands.next_hour_codes(datetime(2026, 12, 25, 11, 59))
+        self.assertEqual(nxt["plus10"], "#*222512")
+        self.assertEqual(commands.seconds_to_next_hour(datetime(2026, 12, 25, 11, 59, 30)), 30)
+
+
+class DeviceParsingTests(unittest.TestCase):
+    def test_parse_devices(self):
+        text = """List of devices attached
+ABC12345               device usb:1-1 product:test model:车机设备 device:test transport_id:1
+192.168.137.9:5555     device product:x model:Car transport_id:2
+XYZ                    unauthorized usb:1-2 transport_id:3
+"""
+        devices = parsers.parse_devices(text)
+        self.assertEqual(len(devices), 3)
+        self.assertFalse(devices[0]["is_wireless"])
+        self.assertEqual(devices[0]["model"], "车机设备")
+        self.assertTrue(devices[1]["is_wireless"])
+        self.assertEqual(devices[2]["state"], "unauthorized")
+
+    def test_props_size_ip(self):
+        props = parsers.parse_props("[ro.product.model]: [Binyue]\n[ro.build.version.release]: [9]\n")
+        self.assertEqual(props["ro.product.model"], "Binyue")
+        self.assertEqual(parsers.parse_wm_size("Physical size: 1920x1080\nOverride size: 1280x720"), "1280x720（物理 1920x1080）")
+        self.assertEqual(parsers.parse_wm_density("Physical density: 240\n"), "240 dpi")
+        self.assertEqual(parsers.parse_meminfo("MemTotal:        2048000 kB\n"), "2.0 GB（2000 MB）")
+        self.assertEqual(parsers.parse_meminfo("MemTotal:        2048000 kB\n"), "2.0 GB（2000 MB）")
+        self.assertEqual(parsers.parse_ip_addresses("inet 192.168.137.20/24 brd 192.168.137.255 scope global wlan0"), ["192.168.137.20"])
+
+
+class PackageParsingTests(unittest.TestCase):
+    SAMPLE = """Packages:
+  Package [com.geely.toolbox] (1a2b3c):
+    userId=10086
+    codePath=/data/app/com.geely.toolbox-abc/base.apk
+    resourcePath=/data/app/com.geely.toolbox-abc/base.apk
+    versionCode=12 minSdk=24 targetSdk=28
+    versionName=1.2.0
+    flags=[ HAS_CODE ALLOW_CLEAR_USER_DATA UPDATED_SYSTEM_APP ]
+    firstInstallTime=2026-12-01 10:00:00
+    lastUpdateTime=2026-12-20 11:30:00
+    dataDir=/data/user/0/com.geely.toolbox
+    requested permissions:
+      android.permission.INTERNET
+      android.permission.ACCESS_FINE_LOCATION
+    install permissions:
+      android.permission.INTERNET: granted=true
+    runtime permissions:
+      android.permission.ACCESS_FINE_LOCATION: granted=false, flags=[ USER_SENSITIVE_WHILE_IN_USE ]
+    User 0: ceDataInode=1 installed=true hidden=false suspended=false stopped=false notLaunched=false enabled=0
+  Package [com.android.settings] (ffffff):
+    codePath=/system/priv-app/Settings/Settings.apk
+    versionCode=9 minSdk=28 targetSdk=28
+    versionName=9
+    flags=[ SYSTEM HAS_CODE ]
+    User 0: ceDataInode=2 installed=true enabled=2
+"""
+
+    def test_packages_dump(self):
+        parsed = parsers.parse_packages_dump(self.SAMPLE)
+        self.assertEqual(parsed["com.geely.toolbox"]["version_name"], "1.2.0")
+        self.assertEqual(parsed["com.geely.toolbox"]["version_code"], 12)
+        self.assertFalse(parsed["com.geely.toolbox"]["is_system"])
+        self.assertTrue(parsed["com.android.settings"]["is_system"])
+        self.assertEqual(parsed["com.android.settings"]["enabled"], 2)
+
+    def test_package_detail_permissions(self):
+        detail = parsers.parse_package_detail(self.SAMPLE, "com.geely.toolbox")
+        self.assertEqual(detail["version_name"], "1.2.0")
+        self.assertEqual(detail["target_sdk"], 28)
+        self.assertEqual(detail["data_dir"], "/data/user/0/com.geely.toolbox")
+        perms = {item["name"]: item["granted"] for item in detail["permissions"]}
+        self.assertIs(perms["android.permission.INTERNET"], True)
+        self.assertIs(perms["android.permission.ACCESS_FINE_LOCATION"], False)
+
+    def test_package_list(self):
+        self.assertEqual(parsers.parse_package_list("package:a.b\npackage:c.d\n"), ["a.b", "c.d"])
+
+
+class FileParsingTests(unittest.TestCase):
+    def test_file_list(self):
+        text = """total 64
+drwxrwx--x 2 root sdcard_rw 4096 2026-12-20 11:30 Download
+-rw-rw---- 1 u0_a10 u0_a10 1234567 2026-12-21 09:05 GeelyToolbox.apk
+lrwxrwxrwx 1 root root 12 2026-12-01 00:00 sdcard -> /storage/self/primary
+"""
+        entries = parsers.parse_file_list(text)
+        self.assertEqual([e["name"] for e in entries], ["Download", "GeelyToolbox.apk", "sdcard"])
+        self.assertEqual(entries[0]["kind"], "dir")
+        self.assertEqual(entries[1]["size"], 1234567)
+        self.assertEqual(entries[2]["target"], "/storage/self/primary")
+
+    def test_paths(self):
+        self.assertEqual(parsers.normalize_remote_path("/sdcard/Download/../Documents/"), "/sdcard/Documents")
+        self.assertEqual(parsers.parent_remote_path("/sdcard/Download"), "/sdcard")
+        self.assertEqual(parsers.parent_remote_path("/"), "/")
+        self.assertEqual(parsers.format_size(1536), "1.5 KB")
+
+
+class InstallResultTests(unittest.TestCase):
+    def test_success(self):
+        self.assertEqual(commands.parse_install_result("Performing Streamed Install\nSuccess\n"), (True, "安装成功"))
+
+    def test_failure(self):
+        ok, message = commands.parse_install_result("Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE]")
+        self.assertFalse(ok)
+        self.assertIn("签名不同", message)
+
+    def test_missing_split(self):
+        ok, message = commands.parse_install_result("Failure [INSTALL_FAILED_MISSING_SPLIT]")
+        self.assertFalse(ok)
+        self.assertIn("split", message.lower())
+
+
+if __name__ == "__main__":
+    unittest.main()
