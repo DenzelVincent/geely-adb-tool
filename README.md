@@ -48,7 +48,14 @@ python -m venv .venv
 build.bat
 ```
 
-产物为 `dist\GeelyAdbTool.exe`。GitHub Actions（`.github/workflows/build.yml`）会在推送时自动跑测试并构建，并上传 exe 构建产物。
+产物为 `dist\GeelyAdbTool.exe`。GitHub Actions（`.github/workflows/build.yml`）会在推送时自动跑测试并构建，并上传 exe 构建产物；推送 `v` 开头的标签（如 `v1.0.0`）时，会自动创建对应的 GitHub Release 并上传 `GeelyAdbTool.exe`。
+
+发布新版本示例：
+
+```bat
+git tag v1.0.0
+git push origin v1.0.0
+```
 
 ## 目录结构
 
