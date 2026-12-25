@@ -29,8 +29,8 @@ class HomePage(QWidget):
         content = QWidget()
         scroll.setWidget(content)
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(22, 18, 22, 18)
-        layout.setSpacing(14)
+        layout.setContentsMargins(22, 10, 22, 10)
+        layout.setSpacing(10)
 
         header = QHBoxLayout()
         title = QLabel("首页")
@@ -54,6 +54,8 @@ class HomePage(QWidget):
 
         # 动态工程暗码 · 实时生成器
         code_card = Card("动态工程暗码 · 实时生成器")
+        code_card.body.setContentsMargins(16, 12, 16, 12)
+        code_card.body.setSpacing(8)
         top = QHBoxLayout()
         self.time_label = QLabel("当前时间：--")
         self.time_label.setObjectName("Muted")
@@ -86,9 +88,8 @@ class HomePage(QWidget):
         code_card.add(self.copy_hint)
 
         tip = QLabel(
-            "使用说明：在车机【电话】拨号盘依次输入上方暗码调出工程模式，打开【WiFi ADB】开关；"
-            "随后车机连接本工具热点（或手机热点），工具会自动发现并显示车机设备。\n"
-            "暗码每整点自动更新；若加10公式不识别，请尝试加5公式。"
+            "使用说明：车机拨号盘输入暗码调出工程模式并打开【WiFi ADB】，车机连接本工具热点后自动发现设备。\n"
+            "暗码每整点更新；加10公式不识别时请尝试加5公式。"
         )
         tip.setWordWrap(True)
         tip.setObjectName("Muted")
@@ -105,8 +106,8 @@ class HomePage(QWidget):
         card = QFrame()
         card.setObjectName("Card")
         box = QVBoxLayout(card)
-        box.setContentsMargins(14, 12, 14, 12)
-        box.setSpacing(4)
+        box.setContentsMargins(14, 10, 14, 10)
+        box.setSpacing(2)
         title_label = QLabel(title)
         title_label.setObjectName("Muted")
         value_label = QLabel(value)
@@ -124,8 +125,8 @@ class HomePage(QWidget):
         frame = QFrame()
         frame.setObjectName("Card")
         box = QVBoxLayout(frame)
-        box.setContentsMargins(14, 12, 14, 12)
-        box.setSpacing(6)
+        box.setContentsMargins(12, 10, 12, 10)
+        box.setSpacing(4)
 
         title_label = QLabel(title)
         title_label.setObjectName("CardTitle")

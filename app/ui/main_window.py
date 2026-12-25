@@ -4,7 +4,7 @@ import os
 from datetime import datetime
 from typing import Any, Callable
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -70,6 +70,8 @@ def choose_selected_serial(devices: list[dict[str, Any]], previous: str | None) 
 
 class MainWindow(QMainWindow):
     log_signal = Signal(str, str)
+    MIN_MIDDLE_HEIGHT = 400
+    LOG_PANEL_OVERHEAD = 44
 
     def __init__(self, start_worker: bool = True):
         super().__init__()
@@ -115,6 +117,7 @@ class MainWindow(QMainWindow):
 
         self._update_mode_ui()
         self._on_devices_changed([])
+        self._sync_log_height()
 
     # ---------- 日志 ----------
     def _open_log_file(self) -> None:
@@ -156,6 +159,7 @@ class MainWindow(QMainWindow):
         # 顶部栏
         top = QFrame()
         top.setObjectName("TopBar")
+        self.top_bar = top
         top_layout = QHBoxLayout(top)
         top_layout.setContentsMargins(16, 9, 16, 9)
         top_layout.setSpacing(10)
@@ -203,6 +207,7 @@ class MainWindow(QMainWindow):
         # 状态横幅
         banner = QFrame()
         banner.setObjectName("Banner")
+        self.banner = banner
         banner_layout = QVBoxLayout(banner)
         banner_layout.setContentsMargins(16, 6, 16, 6)
         banner_layout.setSpacing(4)
@@ -327,6 +332,7 @@ class MainWindow(QMainWindow):
             else:
                 self.worker.request_wired()
         self._update_home_state()
+        QTimer.singleShot(0, self._sync_log_height)
 
     def _update_mode_ui(self) -> None:
         wifi = self.mode == "wifi"
@@ -383,6 +389,23 @@ class MainWindow(QMainWindow):
 
     def _on_rescan_required(self, visible: bool) -> None:
         self.rescan_btn.setVisible(visible)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._sync_log_height()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._sync_log_height()
+
+    def _sync_log_height(self) -> None:
+        if not hasattr(self, "log_panel") or not hasattr(self, "top_bar"):
+            return
+        margins = 14 + 12 + 14
+        chrome = self.top_bar.height() + self.banner.height() + margins + self.LOG_PANEL_OVERHEAD
+        budget = self.height() - chrome - self.MIN_MIDDLE_HEIGHT
+        lines = (budget - 16) // self.log_panel.line_height
+        self.log_panel.set_visible_lines(lines)
 
     # ---------- 信号处理 ----------
     def _on_status_changed(self, level: str, text: str) -> None:

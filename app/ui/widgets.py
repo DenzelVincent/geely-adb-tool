@@ -51,13 +51,14 @@ class Card(QFrame):
 
 class LogPanel(QFrame):
     LOG_VISIBLE_LINES = 15
+    MIN_VISIBLE_LINES = 6
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.setObjectName("LogPanel")
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(12, 8, 12, 10)
-        outer.setSpacing(4)
+        outer.setContentsMargins(12, 6, 12, 8)
+        outer.setSpacing(2)
 
         header = QHBoxLayout()
         title = QLabel("运行日志")
@@ -89,12 +90,19 @@ class LogPanel(QFrame):
         self.text.setMaximumBlockCount(4000)
         font = QFont("Consolas", 9)
         self.text.setFont(font)
-        line_height = QFontMetrics(font).lineSpacing()
-        # 上下内边距与边框约 24px，确保完整显示 15 行日志
-        self.text.setFixedHeight(line_height * self.LOG_VISIBLE_LINES + 24)
+        self.line_height = QFontMetrics(font).lineSpacing()
+        self._visible_lines = self.LOG_VISIBLE_LINES
+        self.text.setFixedHeight(self.line_height * self._visible_lines + 16)
         outer.addWidget(self.text)
         self._collapsed = False
         self._line_count = 0
+
+    def set_visible_lines(self, lines: int) -> None:
+        lines = max(self.MIN_VISIBLE_LINES, min(self.LOG_VISIBLE_LINES, int(lines)))
+        if lines == self._visible_lines:
+            return
+        self._visible_lines = lines
+        self.text.setFixedHeight(self.line_height * lines + 16)
 
     def append(self, level: str, message: str) -> None:
         timestamp = datetime.now().strftime("%H:%M:%S")
