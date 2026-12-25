@@ -34,7 +34,7 @@ from .pages.files_page import FilesPage
 from .pages.home_page import HomePage
 from .pages.install_page import InstallPage
 from .pages.terminal_page import TerminalPage
-from .theme import QSS, state_color
+from .theme import COLORS, QSS, state_color
 from .widgets import LogPanel, make_button
 
 PAGE_DEFS = [
@@ -352,8 +352,13 @@ class MainWindow(QMainWindow):
         self._set_status(level, text)
 
     def _set_status(self, level: str, text: str) -> None:
-        colors = {"info": "#60a5fa", "ok": "#22c55e", "warn": "#f59e0b", "error": "#ef4444"}
-        color = colors.get(level, "#9ca3af")
+        colors = {
+            "info": COLORS["accent"],
+            "ok": COLORS["ok"],
+            "warn": COLORS["warn"],
+            "error": COLORS["error"],
+        }
+        color = colors.get(level, COLORS["muted"])
         self.status_dot.setStyleSheet(f"color: {color};")
         self.status_text.setStyleSheet(f"color: {color};")
         self.status_text.setText(text)
