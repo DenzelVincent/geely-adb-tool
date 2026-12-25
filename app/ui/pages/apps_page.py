@@ -31,6 +31,14 @@ LABEL_CHUNK_SIZE = 9
 LABEL_WORKERS = 3
 
 
+def sort_apps(apps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def key(app: dict[str, Any]):
+        name = (app.get("label") or "").strip() or app["package"]
+        return (1 if app.get("is_system") else 0, name.casefold(), app["package"])
+
+    return sorted(apps, key=key)
+
+
 class AppsPage(QWidget):
     def __init__(self, host: Any):
         super().__init__()
@@ -382,16 +390,29 @@ class AppsPage(QWidget):
     def _update_label_cells(self, label_map: dict[str, str]) -> None:
         if not label_map:
             return
-        for row, app in enumerate(self._row_data):
+        updated = False
+        for app in self.apps:
             label = label_map.get(app["package"])
-            if not label:
-                continue
-            app["label"] = label
-            item = self.table.item(row, 0)
-            if item is not None:
-                item.setText(label)
-                item.setToolTip(label)
-        self._apply_filter()
+            if label:
+                app["label"] = label
+                updated = True
+        if not updated:
+            return
+        selected = self._selected_package()
+        scroll_pos = self.table.verticalScrollBar().value()
+        self.apps = sort_apps(self.apps)
+        self._populate_table()
+        self.table.verticalScrollBar().setValue(scroll_pos)
+        if selected:
+            self._select_package(selected, scroll=False)
+
+    def _selected_package(self) -> str | None:
+        rows = {index.row() for index in self.table.selectedIndexes()}
+        if rows:
+            row = sorted(rows)[0]
+            if row < len(self._row_data):
+                return self._row_data[row]["package"]
+        return self.detail_pkg
 
     # ---------- 列表加载 ----------
     def refresh_list(self, preserve_pkg: str | None = None) -> None:
@@ -450,7 +471,7 @@ class AppsPage(QWidget):
             self._invalidate_label_queue()
             for app in apps:
                 app["label"] = self._cached_label(app["package"], app.get("version_code", 0))
-            self.apps = apps
+            self.apps = sort_apps(apps)
             self.disabled_set = disabled
             self._populate_table()
             self.count_label.setText(f"共 {len(apps)} 个应用")
@@ -519,11 +540,12 @@ class AppsPage(QWidget):
         if self.apps:
             self.count_label.setText(f"显示 {visible} / 共 {len(self.apps)} 个")
 
-    def _select_package(self, package: str) -> bool:
+    def _select_package(self, package: str, scroll: bool = True) -> bool:
         for row, app in enumerate(self._row_data):
             if app["package"] == package and not self.table.isRowHidden(row):
                 self.table.selectRow(row)
-                self.table.scrollToItem(self.table.item(row, 0))
+                if scroll:
+                    self.table.scrollToItem(self.table.item(row, 0))
                 return True
         return False
 

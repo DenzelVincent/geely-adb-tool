@@ -158,6 +158,24 @@ class DiscoveryFilterTests(unittest.TestCase):
             server.close()
 
 
+class AppSortTests(unittest.TestCase):
+    def test_third_party_first_then_system(self):
+        from app.ui.pages.apps_page import sort_apps
+
+        apps = [
+            {"package": "com.a.system", "is_system": True, "label": "系统A"},
+            {"package": "com.z.third", "is_system": False, "label": "Zeta"},
+            {"package": "com.b.third", "is_system": False, "label": ""},
+            {"package": "com.c.system", "is_system": True, "label": ""},
+            {"package": "com.a.third", "is_system": False, "label": "alpha"},
+        ]
+        ordered = [app["package"] for app in sort_apps(apps)]
+        self.assertEqual(
+            ordered,
+            ["com.a.third", "com.b.third", "com.z.third", "com.c.system", "com.a.system"],
+        )
+
+
 class InstallResultTests(unittest.TestCase):
     def test_success(self):
         self.assertEqual(commands.parse_install_result("Performing Streamed Install\nSuccess\n"), (True, "安装成功"))
