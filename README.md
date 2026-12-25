@@ -12,7 +12,7 @@
 - **文件管理**：浏览车机目录，上传、下载、删除、新建文件夹、重命名，支持拖入本地文件上传。
 - **命令行**：默认 `adb shell <命令>`，可切换为直接执行 `adb <参数>`，支持历史记录与流式输出。
 - **基础命令**：白名单放行、检查 Root、重启车机、重启 ADB 服务、截图保存 PNG、查看第三方应用、导出诊断日志。
-- **日志抽屉**：展示带时间戳、耗时、退出码的命令记录，支持清空、复制、导出；日志同时写入 `%LOCALAPPDATA%\GeelyAdbGui\logs\`。
+- **日志抽屉**：展示带时间戳、耗时、退出码的命令记录，支持清空、复制、导出；日志同时写入 `adb_tool\logs\`。
 
 ## 界面截图
 
@@ -108,7 +108,7 @@ resources/              图标等资源
 
 ## 注意
 
-- 便携模式：打包运行的数据统一放在 exe 同级的 `adb_tool\` 目录（platform-tools、logs、downloads、exports、app_labels.json、.android、tmp 等）；该目录不可写时回退到 `%LOCALAPPDATA%\GeelyAdbGui\`。也可通过环境变量 `GEELY_ADB_DATA_DIR` 指定数据目录；源码运行默认使用仓库根目录 `adb_tool\`。
+- 便携模式：打包运行的数据统一放在 exe 同级的 `adb_tool\` 目录（platform-tools、logs、downloads、exports、app_labels.json、.android、tmp 等）；该目录不可写时回退到 `%LOCALAPPDATA%\GeelyAdbTool\`。也可通过环境变量 `GEELY_ADB_DATA_DIR` 指定数据目录；源码运行默认使用仓库根目录 `adb_tool\`。
 - Windows 移动热点接口不支持无密码，工具开启热点前会把热点名称设为 `Geely-ADB-Tool`、密码设为 `12345678`，关闭热点时恢复原热点配置。
 - 有线 ADB 模式下，车机屏幕需点击允许 USB 调试授权，否则设备会显示 `unauthorized`。
 - 项目验证覆盖本机逻辑、离屏界面与 adb 无设备错误处理，真实车机行为需实车验证。

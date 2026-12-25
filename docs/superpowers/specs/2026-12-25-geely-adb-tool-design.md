@@ -10,9 +10,9 @@
 ## 技术栈与打包
 
 - Python 3.10 + PySide6 桌面界面，PyInstaller 单文件打包（`--onefile --windowed`）。
-- 内置 platform-tools（`adb.exe`、`AdbWinApi.dll`、`AdbWinUsbApi.dll`、`NOTICE.txt`），打包进 exe；首次运行解压到 `%LOCALAPPDATA%\GeelyAdbGui\platform-tools\` 复用。
+- 内置 platform-tools（`adb.exe`、`AdbWinApi.dll`、`AdbWinUsbApi.dll`、`NOTICE.txt`），打包进 exe；首次运行解压到便携数据目录 `adb_tool\platform-tools\`（exe 同级，不可写时回退 `%LOCALAPPDATA%\GeelyAdbTool\`）复用。
 - Windows 移动热点通过 WinRT `NetworkOperatorTetheringManager` 控制（依赖 winrt-runtime 系列包）。
-- 所有 adb 与热点操作在后台线程执行；命令日志同时写入 `%LOCALAPPDATA%\GeelyAdbGui\logs\`。
+- 所有 adb 与热点操作在后台线程执行；命令日志同时写入 `adb_tool\logs\`。
 
 ## 连接模式
 
@@ -70,7 +70,7 @@
 
 - 搜索与筛选：全部、第三方、系统应用、已停用。
 - 列表：应用名、包名、版本、类型、状态。
-- 应用名通过车机 `unzip` 读取 APK 的 AndroidManifest.xml 与 resources.arsc 在本地解析（优先中文/默认资源），结果缓存到 `%LOCALAPPDATA%\GeelyAdbGui\app_labels.json`；后台分批解析并增量刷新列表，优先第三方应用，点击应用时优先解析该应用。
+- 应用名通过车机 `unzip` 读取 APK 的 AndroidManifest.xml 与 resources.arsc 在本地解析（优先中文/默认资源），结果缓存到 `adb_tool\app_labels.json`；后台分批解析并增量刷新列表，优先第三方应用，点击应用时优先解析该应用。
 - 详情：版本名、版本号、targetSdk、安装/更新时间、APK 路径、数据目录、大小、类型、启用状态、权限列表（请求/授权状态）。
 - 操作：启动、强行停止、停用/启用、清除数据（`pm clear`）、卸载（优先 `pm uninstall --user 0`，可回退 `adb uninstall`；系统应用限制并提示停用）、导出 APK（`pm path` + pull）。
 - 危险操作二次确认；操作后刷新列表与详情。

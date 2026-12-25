@@ -452,6 +452,31 @@ class PortablePathsTests(unittest.TestCase):
             ), mock.patch.object(paths.sys, "executable", str(exe)):
                 self.assertEqual(paths.app_data_dir(), pathlib.Path(tmp) / "adb_tool")
 
+    def test_unwritable_portable_falls_back_to_new_name(self):
+        import os
+        import pathlib
+        import tempfile
+        from unittest import mock
+
+        from app import paths
+
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = pathlib.Path(tmp) / "GeelyAdbTool.exe"
+            exe.write_bytes(b"")
+            fallback = pathlib.Path(tmp) / "localappdata"
+            env = {
+                key: value
+                for key, value in os.environ.items()
+                if key not in ("GEELY_ADB_DATA_DIR", "LOCALAPPDATA")
+            }
+            env["LOCALAPPDATA"] = str(fallback)
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(
+                paths, "is_frozen", return_value=True
+            ), mock.patch.object(paths.sys, "executable", str(exe)), mock.patch.object(
+                paths, "_ensure_writable_dir", return_value=False
+            ):
+                self.assertEqual(paths.app_data_dir(), fallback / "GeelyAdbTool")
+
     def test_adb_env_uses_portable_dirs(self):
         import pathlib
         import tempfile

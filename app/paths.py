@@ -5,7 +5,7 @@ import shutil
 import sys
 from pathlib import Path
 
-APP_DIR_NAME = "GeelyAdbGui"
+APP_DIR_NAME = "GeelyAdbTool"
 PORTABLE_DIR_NAME = "adb_tool"
 DATA_DIR_ENV = "GEELY_ADB_DATA_DIR"
 
