@@ -226,25 +226,25 @@ class InstallPage(QWidget):
             adb = self.host.adb
             results: list[tuple[str, bool, str]] = []
             if whitelist:
-                progress.emit("执行白名单放行：setprop sys.jsbd.apk_verify 1")
+                progress("执行白名单放行：setprop sys.jsbd.apk_verify 1")
                 wl = adb.run(["shell", commands.WHITELIST_COMMAND], serial=serial, timeout=10, log=True)
                 if wl.returncode != 0:
                     results.append(("白名单放行", False, wl.output or "命令执行失败"))
                 else:
                     results.append(("白名单放行", True, "已执行 setprop sys.jsbd.apk_verify 1"))
             if push_mode:
-                progress.emit("确保 /sdcard/Download 目录存在…")
+                progress("确保 /sdcard/Download 目录存在…")
                 adb.run(["shell", "mkdir -p /sdcard/Download"], serial=serial, timeout=10, log=True)
             for index, local in enumerate(files, 1):
                 name = os.path.basename(local)
                 prefix = f"[{index}/{len(files)}] "
                 if push_mode:
-                    progress.emit(f"{prefix}正在推送 {name} 到 {commands.DOWNLOAD_DIR}/ …")
+                    progress(f"{prefix}正在推送 {name} 到 {commands.DOWNLOAD_DIR}/ …")
                     res = adb.run_stream(
                         ["push", local, commands.DOWNLOAD_DIR + "/"],
                         serial=serial,
                         timeout=300,
-                        on_line=lambda line: progress.emit(f"{prefix}推送 {name}：{line.strip()}" if line.strip() else ""),
+                        on_line=lambda line: progress(f"{prefix}推送 {name}：{line.strip()}" if line.strip() else ""),
                     )
                     text = res.output.lower()
                     ok = res.ok and ("1 file pushed" in text or "skipped" in text or "file pushed" in text or "bytes" in text)
@@ -254,12 +254,12 @@ class InstallPage(QWidget):
                         message = res.output or "推送失败"
                     results.append((name, ok, message))
                 else:
-                    progress.emit(f"{prefix}正在静默安装 {name} …")
+                    progress(f"{prefix}正在静默安装 {name} …")
                     res = adb.run_stream(
                         ["install", "-r", "-d", "-g", local],
                         serial=serial,
                         timeout=600,
-                        on_line=lambda line: progress.emit(f"{prefix}安装 {name}：{line.strip()}" if line.strip() else ""),
+                        on_line=lambda line: progress(f"{prefix}安装 {name}：{line.strip()}" if line.strip() else ""),
                     )
                     ok, message = commands.parse_install_result(res.output)
                     if ok and res.returncode != 0:

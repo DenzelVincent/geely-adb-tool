@@ -258,12 +258,12 @@ class FilesPage(QWidget):
             results: list[tuple[str, bool, str]] = []
             for index, local in enumerate(files, 1):
                 name = os.path.basename(local)
-                progress.emit(f"正在上传 [{index}/{len(files)}] {name} …")
+                progress(f"正在上传 [{index}/{len(files)}] {name} …")
                 res = adb.run_stream(
                     ["push", local, remote_dir.rstrip("/") + "/"],
                     serial=serial,
                     timeout=600,
-                    on_line=lambda line: progress.emit(f"上传 {name}：{line.strip()}" if line.strip() else ""),
+                    on_line=lambda line: progress(f"上传 {name}：{line.strip()}" if line.strip() else ""),
                 )
                 ok = res.ok
                 results.append((name, ok, "上传成功" if ok else (res.output or "上传失败")))
@@ -313,13 +313,13 @@ class FilesPage(QWidget):
             adb = self.host.adb
             results: list[tuple[str, bool, str]] = []
             for index, (remote, name, kind) in enumerate(items, 1):
-                progress.emit(f"正在下载 [{index}/{len(items)}] {name} …")
+                progress(f"正在下载 [{index}/{len(items)}] {name} …")
                 args = ["pull", "-a", remote, local_dir] if kind == "dir" else ["pull", remote, local_dir]
                 res = adb.run_stream(
                     args,
                     serial=serial,
                     timeout=600,
-                    on_line=lambda line: progress.emit(f"下载 {name}：{line.strip()}" if line.strip() else ""),
+                    on_line=lambda line: progress(f"下载 {name}：{line.strip()}" if line.strip() else ""),
                 )
                 results.append((name, res.ok, "下载成功" if res.ok else (res.output or "下载失败")))
             return results
@@ -469,7 +469,7 @@ class FilesPage(QWidget):
             adb = self.host.adb
             errors: list[str] = []
             for path, name in targets:
-                progress.emit(f"正在删除 {name} …")
+                progress(f"正在删除 {name} …")
                 res = adb.run(["shell", f"rm -rf {parsers.shell_quote(path)}"], serial=serial, timeout=30, log=False)
                 if res.returncode != 0 or "Permission denied" in res.output or "Read-only" in res.output:
                     errors.append(f"{name}：{res.output or '删除失败'}")

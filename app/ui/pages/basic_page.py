@@ -247,10 +247,10 @@ class BasicCommandsPage(QWidget):
 
         def work(progress):
             adb = self.host.adb
-            progress.emit("正在抓取屏幕…")
+            progress("正在抓取屏幕…")
             code, data, err, _dur = adb.exec_out_bytes(["screencap", "-p"], serial=serial, timeout=30, log=True)
             if code != 0 or not data.startswith(PNG_SIGNATURE):
-                progress.emit("直出截图失败，尝试写入 /data/local/tmp 后再拉取…")
+                progress("直出截图失败，尝试写入 /data/local/tmp 后再拉取…")
                 adb.run(
                     ["shell", "screencap -p /data/local/tmp/geely_screen.png"],
                     serial=serial,
@@ -353,7 +353,7 @@ class BasicCommandsPage(QWidget):
                 sections.append("（无设备）")
             sections.append("")
             if serial:
-                progress.emit("正在采集设备信息…")
+                progress("正在采集设备信息…")
                 for title, command in [
                     ("设备属性", "getprop"),
                     ("屏幕尺寸", "wm size"),
