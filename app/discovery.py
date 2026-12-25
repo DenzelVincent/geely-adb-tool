@@ -18,7 +18,8 @@ HOTSPOT_SUBNET_PREFIX = "192.168.137."
 ADB_PORT = 5555
 WIRELESS_DEBUG_PORT_START = 32768
 WIRELESS_DEBUG_PORT_END = 60999
-PORT_SCAN_TTL = 30.0
+PORT_SCAN_TTL = 10.0
+SCAN_ROUND_TIMEOUT = 60.0
 
 
 def is_valid_hotspot_host(ip: str, prefix: str = HOTSPOT_SUBNET_PREFIX) -> bool:
@@ -136,6 +137,7 @@ class ConnectionWorker(QThread):
     devices_changed = Signal(list)
     status_changed = Signal(str, str)
     hotspot_changed = Signal(dict)
+    rescan_required = Signal(bool)
     log_message = Signal(str, str)
 
     def __init__(self, adb: AdbClient, mode: str = "wired", parent: Any = None):
@@ -157,6 +159,9 @@ class ConnectionWorker(QThread):
         self._next_poll = 0.0
         self._next_scan = 0.0
         self._next_hotspot = 0.0
+        self._scan_deadline = 0.0
+        self._scan_timed_out = False
+        self._scan_had_devices = False
 
     # ---------- 外部调用（线程安全） ----------
     def request_wired(self) -> None:
@@ -170,6 +175,9 @@ class ConnectionWorker(QThread):
 
     def refresh(self) -> None:
         self._queue.put(("refresh",))
+
+    def rescan(self) -> None:
+        self._queue.put(("rescan",))
 
     def shutdown(self) -> None:
         self._stop.set()
@@ -200,6 +208,34 @@ class ConnectionWorker(QThread):
         self._port_scan_running.clear()
         self._port_scan_times.clear()
 
+    def _start_scan_round(self, now: float) -> None:
+        self._scan_deadline = now + SCAN_ROUND_TIMEOUT
+        self._scan_timed_out = False
+        self._scan_had_devices = False
+        self._attempted.clear()
+        self._cancel_port_scans()
+        self.rescan_required.emit(False)
+
+    def _mark_scan_found(self) -> None:
+        self._scan_had_devices = True
+        if self._scan_timed_out:
+            self._scan_timed_out = False
+            self._scan_deadline = time.monotonic() + SCAN_ROUND_TIMEOUT
+        self.rescan_required.emit(False)
+
+    def _check_scan_timeout(self, now: float) -> None:
+        if self._scan_timed_out or self._scan_had_devices or now < self._scan_deadline:
+            return
+        self._scan_timed_out = True
+        self._cancel_port_scans()
+        if self._mode == "wifi":
+            text = "1 分钟内未扫描到设备，请确认车机已开启 WiFi ADB 并连接本工具热点"
+        else:
+            text = "1 分钟内未发现设备，请检查车机 USB 连接后点击重新扫描"
+        self._set_status("error", text)
+        self._log("warn", text)
+        self.rescan_required.emit(True)
+
     # ---------- 主循环 ----------
     def run(self) -> None:
         try:
@@ -209,16 +245,21 @@ class ConnectionWorker(QThread):
                 if self._stop.is_set():
                     break
                 now = time.monotonic()
-                if now >= self._next_poll:
-                    self._poll_devices()
-                    self._next_poll = now + 1.5
-                if self._mode == "wifi":
-                    if now >= self._next_hotspot:
-                        self._refresh_hotspot_status()
-                        self._next_hotspot = now + 3.0
-                    if now >= self._next_scan and self._hotspot_status.get("state") == "on":
-                        self._scan_and_connect()
-                        self._next_scan = time.monotonic() + 2.5
+                if not self._scan_timed_out:
+                    if now >= self._next_poll:
+                        self._poll_devices()
+                        self._next_poll = now + 1.5
+                    if self._mode == "wifi":
+                        if now >= self._next_hotspot:
+                            self._refresh_hotspot_status()
+                            self._next_hotspot = now + 3.0
+                        if now >= self._next_scan and self._hotspot_status.get("state") == "on":
+                            self._scan_and_connect()
+                            self._next_scan = time.monotonic() + 2.5
+                    self._check_scan_timeout(time.monotonic())
+                elif self._mode == "wifi" and now >= self._next_hotspot:
+                    self._refresh_hotspot_status()
+                    self._next_hotspot = now + 3.0
                 # 小步睡眠，保证停止/切换命令及时响应
                 self._wait(0.12)
         finally:
@@ -250,7 +291,13 @@ class ConnectionWorker(QThread):
                 if self._mode == "wifi" and generation == self._scan_generation:
                     self._attempted.pop(endpoint, None)
                     self._connect_candidates([endpoint], time.monotonic())
-            elif action == "refresh":
+            elif action in ("refresh", "rescan"):
+                self._start_scan_round(time.monotonic())
+                self._last_status = ("", "")
+                self._set_status(
+                    "info",
+                    "正在重新扫描，等待车机连接…" if self._mode == "wired" else "正在重新扫描车机 ADB 端口…",
+                )
                 self._next_poll = 0.0
                 self._next_scan = 0.0
                 self._next_hotspot = 0.0
@@ -271,6 +318,7 @@ class ConnectionWorker(QThread):
             self.adb.disconnect(log=False)
             self._set_status("info", "正在监控 USB 端口，等待车机连接…")
             self._next_poll = 0.0
+            self._start_scan_round(time.monotonic())
             return
 
         if mode == "wifi":
@@ -280,6 +328,7 @@ class ConnectionWorker(QThread):
             self._next_poll = 0.0
             self._next_hotspot = 0.0
             self._next_scan = time.monotonic() + 0.5
+            self._start_scan_round(time.monotonic())
             return
 
     def _start_hotspot_for_wifi(self) -> None:
@@ -314,7 +363,7 @@ class ConnectionWorker(QThread):
         status = hotspot.get_status()
         if status != self._hotspot_status:
             self._emit_hotspot(status)
-        if status.get("state") != "on":
+        if status.get("state") != "on" and not self._scan_timed_out:
             error = status.get("error") or "热点未开启"
             self._set_status("error", f"热点未开启：{error}（可手动输入车机 IP 连接）")
 
@@ -375,6 +424,11 @@ class ConnectionWorker(QThread):
                     self.adb.disconnect(serial, log=False)
                     continue
                 devices.append(device)
+        if devices:
+            self._mark_scan_found()
+        elif self._scan_had_devices:
+            # 已连接设备断开后开启新一轮 1 分钟扫描
+            self._start_scan_round(time.monotonic())
         self._emit_devices(devices)
         self._update_status_from_devices(devices, force_status)
 

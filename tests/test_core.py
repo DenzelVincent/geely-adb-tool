@@ -261,6 +261,42 @@ class DeviceSelectionTests(unittest.TestCase):
         self.assertIsNone(choose_selected_serial([], "a"))
 
 
+class ScanRoundTests(unittest.TestCase):
+    def test_scan_round_times_out_after_one_minute(self):
+        adb = _FakeAdb([])
+        worker = discovery.ConnectionWorker(adb, mode="wired")
+        events = []
+        worker.rescan_required.connect(events.append)
+        now = 100.0
+        worker._start_scan_round(now)
+        worker._check_scan_timeout(now + 59.0)
+        self.assertFalse(worker._scan_timed_out)
+        worker._check_scan_timeout(now + 61.0)
+        self.assertTrue(worker._scan_timed_out)
+        self.assertTrue(events[-1])
+        worker._start_scan_round(now + 70.0)
+        self.assertFalse(worker._scan_timed_out)
+        self.assertFalse(events[-1])
+
+    def test_found_device_prevents_timeout_and_disconnect_restarts_round(self):
+        import time
+
+        device = {"serial": "USB123", "state": "device", "is_wireless": False}
+        adb = _FakeAdb([device])
+        worker = discovery.ConnectionWorker(adb, mode="wired")
+        now = time.monotonic()
+        worker._start_scan_round(now)
+        worker._poll_devices()
+        worker._check_scan_timeout(now + 120.0)
+        self.assertFalse(worker._scan_timed_out)
+        adb._devices = []
+        worker._poll_devices()
+        worker._check_scan_timeout(time.monotonic() + 59.0)
+        self.assertFalse(worker._scan_timed_out)
+        worker._check_scan_timeout(time.monotonic() + 61.0)
+        self.assertTrue(worker._scan_timed_out)
+
+
 class AppSortTests(unittest.TestCase):
     def test_third_party_first_then_system(self):
         from app.ui.pages.apps_page import sort_apps
