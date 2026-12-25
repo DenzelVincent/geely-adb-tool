@@ -76,7 +76,7 @@ class MainWindow(QMainWindow):
     def __init__(self, start_worker: bool = True):
         super().__init__()
         self.setWindowTitle("车机 ADB 工具")
-        self.resize(1300, 920)
+        self.resize(1300, 1000)
         self.setMinimumSize(1080, 760)
 
         icon_path = paths.resource_root() / "resources" / "app.ico"
