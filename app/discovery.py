@@ -40,6 +40,24 @@ def scan_adb_hosts(
     return found
 
 
+def is_valid_hotspot_host(ip: str, prefix: str = HOTSPOT_SUBNET_PREFIX) -> bool:
+    if not ip.startswith(prefix):
+        return False
+    tail = ip[len(prefix):]
+    if not tail.isdigit() or len(tail) > 3:
+        return False
+    return 2 <= int(tail) <= 254
+
+
+def parse_arp_hotspot_ips(text: str, prefix: str = HOTSPOT_SUBNET_PREFIX) -> list[str]:
+    ips: list[str] = []
+    for match in re.finditer(rf"({re.escape(prefix)}\d{{1,3}})\b", text or ""):
+        ip = match.group(1)
+        if is_valid_hotspot_host(ip, prefix) and ip not in ips:
+            ips.append(ip)
+    return ips
+
+
 def arp_hotspot_ips(prefix: str = HOTSPOT_SUBNET_PREFIX) -> list[str]:
     try:
         proc = subprocess.run(
@@ -51,12 +69,7 @@ def arp_hotspot_ips(prefix: str = HOTSPOT_SUBNET_PREFIX) -> list[str]:
         text = proc.stdout.decode("gbk", errors="ignore") + proc.stderr.decode("gbk", errors="ignore")
     except Exception:
         return []
-    ips: list[str] = []
-    for match in re.finditer(rf"({re.escape(prefix)}\d{{1,3}})\b", text):
-        ip = match.group(1)
-        if ip not in ips:
-            ips.append(ip)
-    return ips
+    return parse_arp_hotspot_ips(text, prefix)
 
 
 def parse_mdns_services(text: str) -> list[str]:
@@ -328,11 +341,19 @@ class ConnectionWorker(QThread):
         mdns = self.adb.run(["mdns", "services"], timeout=5, log=False)
         if mdns.ok:
             for endpoint in parse_mdns_services(mdns.output):
+                host = endpoint.rsplit(":", 1)[0]
+                if host.startswith(HOTSPOT_SUBNET_PREFIX) and not is_valid_hotspot_host(host):
+                    continue
                 if endpoint not in candidates:
                     candidates.append(endpoint)
 
+        connected_serials = {
+            device.get("serial") for device in self._last_devices if device.get("state") == "device"
+        }
         now = time.monotonic()
         for endpoint in candidates:
+            if endpoint in connected_serials:
+                continue
             last = self._attempted.get(endpoint, 0.0)
             if now - last < 8.0:
                 continue

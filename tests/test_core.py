@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime
 
-from app import commands, parsers
+from app import commands, discovery, parsers
 
 
 class EngineeringCodeTests(unittest.TestCase):
@@ -120,6 +120,27 @@ lrwxrwxrwx 1 root root 12 2026-12-01 00:00 sdcard -> /storage/self/primary
         self.assertEqual(parsers.parent_remote_path("/sdcard/Download"), "/sdcard")
         self.assertEqual(parsers.parent_remote_path("/"), "/")
         self.assertEqual(parsers.format_size(1536), "1.5 KB")
+
+
+class DiscoveryFilterTests(unittest.TestCase):
+    def test_hotspot_host_range(self):
+        self.assertTrue(discovery.is_valid_hotspot_host("192.168.137.2"))
+        self.assertTrue(discovery.is_valid_hotspot_host("192.168.137.254"))
+        self.assertFalse(discovery.is_valid_hotspot_host("192.168.137.0"))
+        self.assertFalse(discovery.is_valid_hotspot_host("192.168.137.1"))
+        self.assertFalse(discovery.is_valid_hotspot_host("192.168.137.255"))
+        self.assertFalse(discovery.is_valid_hotspot_host("10.0.0.5"))
+
+    def test_arp_filters_broadcast(self):
+        text = """Interface: 192.168.137.1 --- 0x9
+  Internet Address      Physical Address      Type
+  192.168.137.1         00-11-22-33-44-55     dynamic
+  192.168.137.20        11-22-33-44-55-66     dynamic
+  192.168.137.255       ff-ff-ff-ff-ff-ff     static
+  192.168.137.0         00-00-00-00-00-00     static
+  192.168.137.10        66-55-44-33-22-11     dynamic
+"""
+        self.assertEqual(discovery.parse_arp_hotspot_ips(text), ["192.168.137.20", "192.168.137.10"])
 
 
 class InstallResultTests(unittest.TestCase):
