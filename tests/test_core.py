@@ -432,8 +432,8 @@ class PortablePathsTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             with mock.patch.dict(os.environ, {"GEELY_ADB_DATA_DIR": tmp}):
-                self.assertEqual(paths.app_data_dir(), pathlib.Path(tmp))
-                self.assertEqual(paths.exports_dir("apk"), pathlib.Path(tmp) / "exports" / "apk")
+                self.assertEqual(paths.app_data_dir().resolve(), pathlib.Path(tmp).resolve())
+                self.assertEqual(paths.exports_dir("apk").resolve(), (pathlib.Path(tmp) / "exports" / "apk").resolve())
 
     def test_frozen_uses_sibling_adb_tool(self):
         import os
@@ -450,7 +450,7 @@ class PortablePathsTests(unittest.TestCase):
             with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(
                 paths, "is_frozen", return_value=True
             ), mock.patch.object(paths.sys, "executable", str(exe)):
-                self.assertEqual(paths.app_data_dir(), pathlib.Path(tmp) / "adb_tool")
+                self.assertEqual(paths.app_data_dir().resolve(), (pathlib.Path(tmp) / "adb_tool").resolve())
 
     def test_unwritable_portable_falls_back_to_new_name(self):
         import os
@@ -475,7 +475,7 @@ class PortablePathsTests(unittest.TestCase):
             ), mock.patch.object(paths.sys, "executable", str(exe)), mock.patch.object(
                 paths, "_ensure_writable_dir", return_value=False
             ):
-                self.assertEqual(paths.app_data_dir(), fallback / "GeelyAdbTool")
+                self.assertEqual(paths.app_data_dir().resolve(), (fallback / "GeelyAdbTool").resolve())
 
     def test_adb_env_uses_portable_dirs(self):
         import pathlib
