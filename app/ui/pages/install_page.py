@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QListWidgetItem,
+    QMessageBox,
     QPlainTextEdit,
     QProgressBar,
     QRadioButton,
@@ -34,7 +35,7 @@ GUIDE_TEXT = (
     "4. 打开【应用管理】，搜索“商店”，停用吉利官方应用商店（建议先清除数据再停用）\n"
     "5. 打开【基础命令】重启车机，等待车机重新开机后重新连接\n"
     "6. 重新连接后执行白名单放行：setprop sys.jsbd.apk_verify 1（本页勾选可自动执行）\n"
-    "7. 点击【下载并推送到车机】自动从官方直链下载 GeelyToolbox.apk 并推送到 /sdcard/Download，"
+    "7. 在下方选择 GeelyToolbox.apk 的在线下载或本地 APK 文件，点击【下载并推送到车机】推送到 /sdcard/Download，"
     "再到车机【原生文件管理器】进 Download 点击安装。"
     "严禁 ADB 静默安装，以免空调弹窗等原厂协议缺失。\n"
     "初次运行与初始化配置（安装好助手后必看）：\n"
@@ -44,6 +45,70 @@ GUIDE_TEXT = (
     "其他车型不做兼容保证。\n"
     "3. 进入【系统与外观】→【桌面胶囊悬浮】，开启电压与车速监测胶囊，随时查看小电瓶健康度。"
 )
+
+
+class ApkSourceSelector(QWidget):
+    def __init__(self, title: str, url: str, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.local_path: str | None = None
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+
+        top = QHBoxLayout()
+        name_label = QLabel(title)
+        name_label.setStyleSheet("font-weight: 600;")
+        self.online_radio = QRadioButton("在线下载")
+        self.online_radio.setChecked(True)
+        self.online_radio.setToolTip(url)
+        self.local_radio = QRadioButton("本地文件")
+        top.addWidget(name_label)
+        top.addSpacing(8)
+        top.addWidget(self.online_radio)
+        top.addWidget(self.local_radio)
+        top.addStretch(1)
+        layout.addLayout(top)
+
+        self.url_label = QLabel(f"下载地址：{url}")
+        self.url_label.setObjectName("Muted")
+        self.url_label.setWordWrap(True)
+        self.url_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        layout.addWidget(self.url_label)
+
+        self.local_row = QWidget()
+        local_layout = QHBoxLayout(self.local_row)
+        local_layout.setContentsMargins(0, 0, 0, 0)
+        local_layout.setSpacing(8)
+        self.local_label = QLabel("未选择本地 APK")
+        self.local_label.setObjectName("Muted")
+        self.local_label.setWordWrap(True)
+        choose_btn = make_button("选择本地 APK", "Secondary")
+        choose_btn.clicked.connect(self._choose_local)
+        local_layout.addWidget(self.local_label, 1)
+        local_layout.addWidget(choose_btn)
+        layout.addWidget(self.local_row)
+
+        self.online_radio.toggled.connect(self._update_visibility)
+        self._update_visibility()
+
+    def source(self) -> str:
+        return "local" if self.local_radio.isChecked() else "online"
+
+    def _update_visibility(self) -> None:
+        local = self.local_radio.isChecked()
+        self.url_label.setVisible(not local)
+        self.local_row.setVisible(local)
+
+    def _choose_local(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "选择本地 APK", "", "Android 安装包 (*.apk);;所有文件 (*.*)")
+        if not path:
+            return
+        if not os.path.isfile(path):
+            QMessageBox.warning(self, "文件不存在", path)
+            return
+        self.local_path = os.path.normpath(path)
+        self.local_label.setText(os.path.basename(self.local_path))
+        self.local_label.setToolTip(self.local_path)
 
 
 class InstallPage(QWidget):
@@ -144,24 +209,25 @@ class InstallPage(QWidget):
         self.toolbox_info = QWidget()
         toolbox_layout = QVBoxLayout(self.toolbox_info)
         toolbox_layout.setContentsMargins(0, 0, 0, 0)
-        toolbox_layout.setSpacing(6)
-        self.url_label = QLabel(f"下载地址：{GEELYTOOLBOX_URL}")
-        self.url_label.setObjectName("Muted")
-        self.url_label.setWordWrap(True)
-        self.url_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        toolbox_layout.addWidget(self.url_label)
+        toolbox_layout.setSpacing(8)
         toolbox_hint = QLabel(
-            "默认从官方直链下载最新 GeelyToolbox.apk 并推送到 /sdcard/Download，"
-            "随后在车机【原生文件管理器】的 Download 目录点击安装（不会静默安装）。"
+            "默认在线下载最新 APK 并推送到 /sdcard/Download，也可切换为本地 APK 文件；"
+            "推送后在车机【原生文件管理器】的 Download 目录点击安装（不会静默安装）。"
         )
         toolbox_hint.setObjectName("Muted")
         toolbox_hint.setWordWrap(True)
         toolbox_layout.addWidget(toolbox_hint)
+        self.toolbox_selector = ApkSourceSelector("GeelyToolbox.apk", GEELYTOOLBOX_URL)
+        toolbox_layout.addWidget(self.toolbox_selector)
         self.carsettings_check = QCheckBox(
             f"同时下载并推送原生系统设置（推荐）：{CARSETTINGS_NAME}"
         )
-        self.carsettings_check.setToolTip(f"下载地址：{CARSETTINGS_URL}")
         toolbox_layout.addWidget(self.carsettings_check)
+        self.carsettings_selector = ApkSourceSelector(CARSETTINGS_NAME, CARSETTINGS_URL)
+        self.carsettings_selector.setVisible(False)
+        toolbox_layout.addWidget(self.carsettings_selector)
+        self.carsettings_check.toggled.connect(self.carsettings_selector.setVisible)
+        self.toolbox_selector.online_radio.toggled.connect(self._update_mode_hint)
         options_card.add(self.toolbox_info)
 
         self.whitelist_check = QCheckBox("执行前先运行白名单放行：setprop sys.jsbd.apk_verify 1")
@@ -272,7 +338,8 @@ class InstallPage(QWidget):
         if toolbox:
             self.push_hint.setVisible(False)
             self.silent_hint.setVisible(False)
-            self.start_btn.setText("下载并推送到车机")
+            local = self.toolbox_selector.source() == "local"
+            self.start_btn.setText("推送到车机" if local else "下载并推送到车机")
             return
         pushing = self.push_radio.isChecked()
         self.push_hint.setVisible(pushing)
@@ -287,13 +354,29 @@ class InstallPage(QWidget):
         if not toolbox_mode and not self.files:
             self.host.warn("未选择安装包", "请先添加至少一个 APK 文件。")
             return
+        include_carsettings = toolbox_mode and self.carsettings_check.isChecked()
+        toolbox_source = "online"
+        toolbox_local = ""
+        carsource = "online"
+        cars_local = ""
+        if toolbox_mode:
+            toolbox_source = self.toolbox_selector.source()
+            toolbox_local = self.toolbox_selector.local_path or ""
+            if toolbox_source == "local" and not (toolbox_local and os.path.isfile(toolbox_local)):
+                self.host.warn("未选择本地 APK", "请选择 GeelyToolbox.apk 的本地文件，或切换为在线下载。")
+                return
+            if include_carsettings:
+                carsource = self.carsettings_selector.source()
+                cars_local = self.carsettings_selector.local_path or ""
+                if carsource == "local" and not (cars_local and os.path.isfile(cars_local)):
+                    self.host.warn("未选择本地 APK", f"请选择 {CARSETTINGS_NAME} 的本地文件，或切换为在线下载。")
+                    return
         serial = self.host.require_device()
         if not serial:
             return
         files = list(self.files)
         push_mode = True if toolbox_mode else self.push_radio.isChecked()
         whitelist = self.whitelist_check.isChecked()
-        include_carsettings = toolbox_mode and self.carsettings_check.isChecked()
 
         self._busy = True
         self.start_btn.setEnabled(False)
@@ -317,37 +400,55 @@ class InstallPage(QWidget):
 
             if toolbox_mode:
                 download_dir = paths.app_data_dir() / "downloads"
-                specs = [("GeelyToolbox.apk", GEELYTOOLBOX_URL, download_dir / "GeelyToolbox.apk")]
+                specs = [
+                    (
+                        "GeelyToolbox.apk",
+                        toolbox_source,
+                        toolbox_local if toolbox_source == "local" else GEELYTOOLBOX_URL,
+                        download_dir / "GeelyToolbox.apk",
+                    )
+                ]
                 if include_carsettings:
-                    specs.append((CARSETTINGS_NAME, CARSETTINGS_URL, download_dir / CARSETTINGS_NAME))
-                for name, url, dest in specs:
-                    progress(f"正在下载 {name} …")
-                    state = {"pct": -1, "mb": -1}
+                    specs.append(
+                        (
+                            CARSETTINGS_NAME,
+                            carsource,
+                            cars_local if carsource == "local" else CARSETTINGS_URL,
+                            download_dir / CARSETTINGS_NAME,
+                        )
+                    )
+                for name, source, source_value, dest in specs:
+                    if source == "local":
+                        local = str(source_value)
+                        progress(f"使用本地文件 {name}（{self._file_size_text(local)}），正在推送…")
+                    else:
+                        progress(f"正在下载 {name} …")
+                        state = {"pct": -1, "mb": -1}
 
-                    def on_download(done: int, total: int, name=name, state=state) -> None:
-                        if total:
-                            pct = min(100, done * 100 // total)
-                            if pct != state["pct"]:
-                                state["pct"] = pct
-                                progress(
-                                    f"正在下载 {name}：{pct}%（{done / 1048576:.1f} / {total / 1048576:.1f} MB）"
-                                )
-                        else:
-                            mb = done // 1048576
-                            if mb != state["mb"]:
-                                state["mb"] = mb
-                                progress(f"正在下载 {name}：已下载 {mb} MB")
+                        def on_download(done: int, total: int, name=name, state=state) -> None:
+                            if total:
+                                pct = min(100, done * 100 // total)
+                                if pct != state["pct"]:
+                                    state["pct"] = pct
+                                    progress(
+                                        f"正在下载 {name}：{pct}%（{done / 1048576:.1f} / {total / 1048576:.1f} MB）"
+                                    )
+                            else:
+                                mb = done // 1048576
+                                if mb != state["mb"]:
+                                    state["mb"] = mb
+                                    progress(f"正在下载 {name}：已下载 {mb} MB")
 
-                    try:
-                        local = downloader.download_file(url, dest, progress=on_download)
-                    except Exception as exc:
-                        message = f"下载失败：{exc}"
-                        progress(f"{name} {message}")
-                        results.append((name, False, message))
-                        continue
-                    progress(f"已下载 {name}（{self._file_size_text(str(local))}），正在推送…")
+                        try:
+                            local = str(downloader.download_file(source_value, dest, progress=on_download))
+                        except Exception as exc:
+                            message = f"下载失败：{exc}"
+                            progress(f"{name} {message}")
+                            results.append((name, False, message))
+                            continue
+                        progress(f"已下载 {name}（{self._file_size_text(local)}），正在推送…")
                     res = adb.run_stream(
-                        ["push", str(local), commands.DOWNLOAD_DIR + "/"],
+                        ["push", local, f"{commands.DOWNLOAD_DIR}/{name}"],
                         serial=serial,
                         timeout=300,
                         on_line=lambda line, name=name: progress(f"推送 {name}：{line.strip()}" if line.strip() else ""),
@@ -355,7 +456,7 @@ class InstallPage(QWidget):
                     text = res.output.lower()
                     ok = res.ok and ("1 file pushed" in text or "skipped" in text or "file pushed" in text or "bytes" in text)
                     if ok:
-                        message = f"已下载并推送到 {commands.DOWNLOAD_DIR}/{name}，请在车机原生文件管理器点击安装"
+                        message = f"已推送到 {commands.DOWNLOAD_DIR}/{name}，请在车机原生文件管理器点击安装"
                     else:
                         message = res.output or "推送失败"
                     results.append((name, ok, message))
