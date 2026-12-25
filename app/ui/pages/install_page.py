@@ -131,11 +131,9 @@ class InstallPage(QWidget):
         result_card = Card("执行结果")
         self.result_text = QPlainTextEdit()
         self.result_text.setReadOnly(True)
-        self.result_text.setMinimumHeight(90)
-        self.result_text.setMaximumHeight(140)
+        self.result_text.setMinimumHeight(120)
         result_card.add(self.result_text)
-        layout.addWidget(result_card)
-        layout.addStretch(1)
+        layout.addWidget(result_card, 1)
 
         self._update_mode_hint()
 

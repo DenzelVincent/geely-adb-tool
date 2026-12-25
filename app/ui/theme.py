@@ -42,7 +42,13 @@ QFrame#TopBar {
 }
 QFrame#SideBar {
     background: #ffffff;
-    border-right: 1px solid #e5e7eb;
+    border: 1px solid #e5e7eb;
+    border-radius: 12px;
+}
+QFrame#ContentPanel {
+    background: #ffffff;
+    border: 1px solid #e5e7eb;
+    border-radius: 12px;
 }
 QFrame#Card {
     background: #ffffff;
@@ -54,8 +60,9 @@ QFrame#Banner {
     border-bottom: 1px solid #e5e7eb;
 }
 QFrame#LogPanel {
-    background: #f9fafb;
-    border-top: 1px solid #e5e7eb;
+    background: #ffffff;
+    border: 1px solid #e5e7eb;
+    border-radius: 12px;
 }
 QLabel#AppTitle {
     font-size: 17px;

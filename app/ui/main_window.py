@@ -74,8 +74,8 @@ class MainWindow(QMainWindow):
     def __init__(self, start_worker: bool = True):
         super().__init__()
         self.setWindowTitle("车机 ADB 工具")
-        self.resize(1300, 860)
-        self.setMinimumSize(1080, 700)
+        self.resize(1300, 920)
+        self.setMinimumSize(1080, 760)
 
         icon_path = paths.resource_root() / "resources" / "app.ico"
         if icon_path.exists():
@@ -108,6 +108,7 @@ class MainWindow(QMainWindow):
             self.worker.devices_changed.connect(self._on_devices_changed)
             self.worker.status_changed.connect(self._on_status_changed)
             self.worker.hotspot_changed.connect(self._on_hotspot_changed)
+            self.worker.rescan_required.connect(self._on_rescan_required)
             self.worker.log_message.connect(self.log_signal.emit)
             self.worker.start()
             self._set_status("info", "正在监控 USB 端口，等待车机连接…")
@@ -212,8 +213,12 @@ class MainWindow(QMainWindow):
         self.status_text = QLabel("")
         self.status_text.setObjectName("StatusText")
         self.status_text.setWordWrap(True)
+        self.rescan_btn = make_button("重新扫描", "Small", "重新开始 1 分钟的设备扫描")
+        self.rescan_btn.setVisible(False)
+        self.rescan_btn.clicked.connect(self._rescan_devices)
         row1.addWidget(self.status_dot)
         row1.addWidget(self.status_text, 1)
+        row1.addWidget(self.rescan_btn)
         banner_layout.addLayout(row1)
 
         self.wifi_row = QWidget()
@@ -241,15 +246,15 @@ class MainWindow(QMainWindow):
         # 中间区域
         middle = QWidget()
         middle_layout = QHBoxLayout(middle)
-        middle_layout.setContentsMargins(0, 0, 0, 0)
-        middle_layout.setSpacing(0)
+        middle_layout.setContentsMargins(14, 14, 14, 12)
+        middle_layout.setSpacing(12)
         root.addWidget(middle, 1)
 
         sidebar = QFrame()
         sidebar.setObjectName("SideBar")
-        sidebar.setFixedWidth(190)
+        sidebar.setFixedWidth(196)
         sidebar_layout = QVBoxLayout(sidebar)
-        sidebar_layout.setContentsMargins(0, 10, 0, 10)
+        sidebar_layout.setContentsMargins(8, 10, 8, 10)
         sidebar_layout.setSpacing(0)
         self.nav_list = QListWidget()
         self.nav_list.setObjectName("NavList")
@@ -268,12 +273,23 @@ class MainWindow(QMainWindow):
         sidebar_layout.addWidget(version)
         middle_layout.addWidget(sidebar)
 
+        self.content_panel = QFrame()
+        self.content_panel.setObjectName("ContentPanel")
+        content_layout = QVBoxLayout(self.content_panel)
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        content_layout.setSpacing(0)
         self.stack = QStackedWidget()
-        middle_layout.addWidget(self.stack, 1)
+        content_layout.addWidget(self.stack)
+        middle_layout.addWidget(self.content_panel, 1)
 
         # 日志面板
         self.log_panel = LogPanel()
-        root.addWidget(self.log_panel)
+        log_wrap = QWidget()
+        log_wrap_layout = QVBoxLayout(log_wrap)
+        log_wrap_layout.setContentsMargins(14, 0, 14, 14)
+        log_wrap_layout.setSpacing(0)
+        log_wrap_layout.addWidget(self.log_panel)
+        root.addWidget(log_wrap)
 
     def _build_pages(self) -> None:
         self.pages: dict[str, Any] = {
@@ -358,6 +374,15 @@ class MainWindow(QMainWindow):
         if self.worker:
             self.worker.refresh()
         self.log("info", "已请求刷新设备列表")
+
+    def _rescan_devices(self) -> None:
+        self.rescan_btn.setVisible(False)
+        if self.worker:
+            self.worker.rescan()
+        self.log("info", "重新开始扫描设备（1 分钟）")
+
+    def _on_rescan_required(self, visible: bool) -> None:
+        self.rescan_btn.setVisible(visible)
 
     # ---------- 信号处理 ----------
     def _on_status_changed(self, level: str, text: str) -> None:

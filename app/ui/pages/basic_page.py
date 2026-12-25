@@ -91,10 +91,9 @@ class BasicCommandsPage(QWidget):
         self.output = QPlainTextEdit()
         self.output.setObjectName("MonoOutput")
         self.output.setReadOnly(True)
-        self.output.setMinimumHeight(240)
+        self.output.setMinimumHeight(140)
         result_card.add(self.output)
-        layout.addWidget(result_card)
-        layout.addStretch(1)
+        layout.addWidget(result_card, 1)
 
     # ---------- 公共 ----------
     def _copy_output(self) -> None:

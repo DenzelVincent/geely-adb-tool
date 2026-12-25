@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QFont, QGuiApplication
+from PySide6.QtGui import QFont, QFontMetrics, QGuiApplication
 from PySide6.QtWidgets import (
     QFileDialog,
     QFrame,
@@ -49,12 +49,14 @@ class Card(QFrame):
         return layout
 
 
-class LogPanel(QWidget):
+class LogPanel(QFrame):
+    LOG_VISIBLE_LINES = 15
+
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.setObjectName("LogPanel")
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(10, 6, 10, 8)
+        outer.setContentsMargins(12, 8, 12, 10)
         outer.setSpacing(4)
 
         header = QHBoxLayout()
@@ -85,9 +87,11 @@ class LogPanel(QWidget):
         self.text.setObjectName("LogText")
         self.text.setReadOnly(True)
         self.text.setMaximumBlockCount(4000)
-        self.text.setFixedHeight(150)
         font = QFont("Consolas", 9)
         self.text.setFont(font)
+        line_height = QFontMetrics(font).lineSpacing()
+        # 上下内边距与边框约 24px，确保完整显示 15 行日志
+        self.text.setFixedHeight(line_height * self.LOG_VISIBLE_LINES + 24)
         outer.addWidget(self.text)
         self._collapsed = False
         self._line_count = 0
