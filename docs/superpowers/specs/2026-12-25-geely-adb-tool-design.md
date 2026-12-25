@@ -1,7 +1,7 @@
 # 车机 ADB 工具设计文档
 
 日期：2026-12-25
-项目目录：`D:\WorkSpace\geely-adb-gui`
+项目目录：`D:\WorkSpace\geely-adb-tool`
 
 ## 目标
 
