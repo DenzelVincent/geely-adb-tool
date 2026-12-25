@@ -33,8 +33,7 @@ LABEL_WORKERS = 3
 
 def sort_apps(apps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     def key(app: dict[str, Any]):
-        name = (app.get("label") or "").strip() or app["package"]
-        return (1 if app.get("is_system") else 0, name.casefold(), app["package"])
+        return (1 if app.get("is_system") else 0, app["package"].casefold())
 
     return sorted(apps, key=key)
 
@@ -390,29 +389,18 @@ class AppsPage(QWidget):
     def _update_label_cells(self, label_map: dict[str, str]) -> None:
         if not label_map:
             return
-        updated = False
         for app in self.apps:
             label = label_map.get(app["package"])
             if label:
                 app["label"] = label
-                updated = True
-        if not updated:
-            return
-        selected = self._selected_package()
-        scroll_pos = self.table.verticalScrollBar().value()
-        self.apps = sort_apps(self.apps)
-        self._populate_table()
-        self.table.verticalScrollBar().setValue(scroll_pos)
-        if selected:
-            self._select_package(selected, scroll=False)
-
-    def _selected_package(self) -> str | None:
-        rows = {index.row() for index in self.table.selectedIndexes()}
-        if rows:
-            row = sorted(rows)[0]
-            if row < len(self._row_data):
-                return self._row_data[row]["package"]
-        return self.detail_pkg
+        for row, app in enumerate(self._row_data):
+            label = label_map.get(app["package"])
+            if not label:
+                continue
+            item = self.table.item(row, 0)
+            if item is not None:
+                item.setText(label)
+                item.setToolTip(label)
 
     # ---------- 列表加载 ----------
     def refresh_list(self, preserve_pkg: str | None = None) -> None:
@@ -500,9 +488,7 @@ class AppsPage(QWidget):
             self.table.insertRow(row)
             label_text = app.get("label") or "—"
             package = app["package"]
-            version_text = app["version_name"] or ""
-            if app["version_code"]:
-                version_text = f"{version_text}（{app['version_code']}）" if version_text else str(app["version_code"])
+            version_text = app["version_name"] or (str(app["version_code"]) if app["version_code"] else "")
             type_text = "系统" if app["is_system"] else "第三方"
             state_text = "已启用" if app["enabled"] else "已停用"
             values = [label_text, package, version_text, type_text, state_text]
@@ -632,8 +618,7 @@ class AppsPage(QWidget):
         self.badge_label.setText(" · ".join(badges))
 
         version_name = detail.get("version_name") or "—"
-        version_code = detail.get("version_code") or 0
-        self.detail_fields["version"].setText(f"{version_name}（versionCode {version_code}）")
+        self.detail_fields["version"].setText(version_name)
         self.detail_fields["target_sdk"].setText(str(detail.get("target_sdk") or "—"))
         self.detail_fields["size"].setText(detail.get("size_text") or "—")
         self.detail_fields["installed"].setText(detail.get("first_install_time") or "—")
@@ -855,7 +840,7 @@ class AppsPage(QWidget):
                         break
             if not remote:
                 raise RuntimeError(f"无法获取 APK 路径：{res.output or '无输出'}")
-            progress.emit(f"正在拉取 {remote} …")
+            progress(f"正在拉取 {remote} …")
             pull = adb.run_stream(["pull", remote, local_path], serial=serial, timeout=300)
             if pull.returncode != 0 or not os.path.isfile(local_path):
                 raise RuntimeError(pull.output or "adb pull 失败")

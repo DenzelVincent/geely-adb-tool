@@ -172,7 +172,7 @@ class AppSortTests(unittest.TestCase):
         ordered = [app["package"] for app in sort_apps(apps)]
         self.assertEqual(
             ordered,
-            ["com.a.third", "com.b.third", "com.z.third", "com.c.system", "com.a.system"],
+            ["com.a.third", "com.b.third", "com.z.third", "com.a.system", "com.c.system"],
         )
 
 
