@@ -20,7 +20,8 @@ except Exception as exc:  # pragma: no cover - 取决于运行环境
     _IMPORT_ERROR = str(exc)
 
 # Windows 移动热点 WinRT 接口只支持 WPA2 / WPA3，不支持无密码热点；
-# 因此统一设置为便于车机输入的 8 位简单密码，关闭热点时再恢复原配置。
+# 因此统一设置热点名称和 8 位简单密码，关闭热点时再恢复原配置。
+HOTSPOT_SSID = "Geely-ADB-Tool"
 SIMPLE_PASSPHRASE = "12345678"
 _saved_config: dict[str, Any] | None = None
 
@@ -107,19 +108,20 @@ def _read_clients(manager: Any) -> list[dict[str, str]]:
     return clients
 
 
-def _apply_simple_password(manager: Any) -> str:
-    """把热点密码设为简单密码，并记录原配置以便关闭热点时恢复。"""
+def _apply_hotspot_config(manager: Any) -> str:
+    """把热点名称和密码设为工具专用配置，并记录原配置以便关闭热点时恢复。"""
     global _saved_config
 
     async def _apply() -> str:
         global _saved_config
         config = manager.get_current_access_point_configuration()
+        current_ssid = str(config.ssid or "")
         current_pass = str(config.passphrase or "")
-        if current_pass == SIMPLE_PASSPHRASE:
-            return f"密码 {SIMPLE_PASSPHRASE}"
+        if current_ssid == HOTSPOT_SSID and current_pass == SIMPLE_PASSPHRASE:
+            return f"SSID {HOTSPOT_SSID}，密码 {SIMPLE_PASSPHRASE}"
         if _saved_config is None:
             _saved_config = {
-                "ssid": str(config.ssid or ""),
+                "ssid": current_ssid,
                 "passphrase": current_pass,
                 "band": config.band,
                 "authentication_kind": config.authentication_kind,
@@ -129,17 +131,20 @@ def _apply_simple_password(manager: Any) -> str:
                 config.authentication_kind = TetheringWiFiAuthenticationKind.WPA2
             except Exception:
                 pass
+        config.ssid = HOTSPOT_SSID
         config.passphrase = SIMPLE_PASSPHRASE
         await manager.configure_access_point_async(config)
         check = manager.get_current_access_point_configuration()
-        if str(check.passphrase or "") == SIMPLE_PASSPHRASE:
-            return f"已设为简单密码 {SIMPLE_PASSPHRASE}"
-        return f"密码 {check.passphrase}"
+        ssid = str(check.ssid or "")
+        password = str(check.passphrase or "")
+        if ssid == HOTSPOT_SSID and password == SIMPLE_PASSPHRASE:
+            return f"SSID {HOTSPOT_SSID}，密码 {password}"
+        return f"SSID {ssid}，密码 {password}"
 
     try:
         return _run(_apply(), timeout=20)
     except Exception as exc:
-        return f"设置简单密码失败，沿用当前热点配置（{exc}）"
+        return f"设置热点配置失败，沿用当前热点配置（{exc}）"
 
 
 def _restore_original_config(manager: Any) -> str:
@@ -161,7 +166,7 @@ def _restore_original_config(manager: Any) -> str:
     try:
         _run(_apply(), timeout=20)
         _saved_config = None
-        return "已恢复原热点密码设置"
+        return "已恢复原热点设置"
     except Exception as exc:
         return f"恢复原热点设置失败：{exc}"
 
@@ -196,20 +201,21 @@ def get_status() -> dict[str, Any]:
 
 
 def start_hotspot() -> tuple[bool, str, dict[str, Any]]:
-    """开启 Windows 移动热点，开启前把密码设为简单密码，返回 (是否成功, 提示, 状态)。"""
+    """开启 Windows 移动热点，开启前设置专用热点名称与简单密码，返回 (是否成功, 提示, 状态)。"""
     if _IMPORT_ERROR:
         return False, f"Windows 移动热点接口不可用：{_IMPORT_ERROR}", get_status()
     try:
         manager = _manager()
         state = _state_name(manager.tethering_operational_state)
         if state == "on":
-            return True, "热点已处于开启状态", get_status()
-        password_note = _apply_simple_password(manager)
+            config_note = _apply_hotspot_config(manager)
+            return True, f"热点已处于开启状态（{config_note}）", get_status()
+        config_note = _apply_hotspot_config(manager)
         result = _run(manager.start_tethering_async(), timeout=25)
         status_name = str(result.status).split(".")[-1].upper()
         if status_name in ("SUCCESS", "ALREADY_ON"):
             status = get_status()
-            return True, f"热点已开启（{password_note}）", status
+            return True, f"热点已开启（{config_note}）", status
         message = _status_text(result.status)
         extra = str(getattr(result, "additional_error_message", "") or "").strip()
         if extra:
