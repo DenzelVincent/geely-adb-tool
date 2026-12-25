@@ -342,7 +342,8 @@ class ConnectionWorker(QThread):
         if mdns.ok:
             for endpoint in parse_mdns_services(mdns.output):
                 host = endpoint.rsplit(":", 1)[0]
-                if host.startswith(HOTSPOT_SUBNET_PREFIX) and not is_valid_hotspot_host(host):
+                # 仅接受热点网段设备，忽略同一路由器下其他局域网设备的无线调试
+                if not is_valid_hotspot_host(host):
                     continue
                 if endpoint not in candidates:
                     candidates.append(endpoint)
