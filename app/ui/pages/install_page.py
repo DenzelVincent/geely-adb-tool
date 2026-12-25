@@ -58,7 +58,7 @@ class ApkSourceSelector(QWidget):
         self.local_path: str | None = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
+        layout.setSpacing(6)
 
         top = QHBoxLayout()
         name_label = QLabel(title)
@@ -226,7 +226,7 @@ class InstallPage(QWidget):
         self.toolbox_info = QWidget()
         toolbox_layout = QVBoxLayout(self.toolbox_info)
         toolbox_layout.setContentsMargins(0, 0, 0, 0)
-        toolbox_layout.setSpacing(8)
+        toolbox_layout.setSpacing(14)
         toolbox_hint = QLabel(
             "默认在线下载最新 APK 并推送到 /sdcard/Download，也可切换为本地 APK 文件；"
             "推送后在车机【原生文件管理器】的 Download 目录点击安装（不会静默安装）。"
@@ -236,17 +236,13 @@ class InstallPage(QWidget):
         toolbox_layout.addWidget(toolbox_hint)
 
         columns = QHBoxLayout()
-        columns.setSpacing(20)
-
-        self.carsettings_check = QCheckBox("同时下载并推送原生系统设置（推荐）")
-        header_height = self.carsettings_check.sizeHint().height()
+        columns.setSpacing(36)
 
         left_col = QWidget()
         left_col.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         left_layout = QVBoxLayout(left_col)
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.setSpacing(6)
-        left_layout.addSpacing(header_height + 2)
         self.toolbox_selector = ApkSourceSelector("GeelyToolbox.apk", GEELYTOOLBOX_URL)
         left_layout.addWidget(self.toolbox_selector)
         left_layout.addStretch(1)
@@ -260,9 +256,7 @@ class InstallPage(QWidget):
         right_layout = QVBoxLayout(right_col)
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(6)
-        right_layout.addWidget(self.carsettings_check)
         self.carsettings_selector = ApkSourceSelector(CARSETTINGS_NAME, CARSETTINGS_URL)
-        self.carsettings_selector.setVisible(False)
         right_layout.addWidget(self.carsettings_selector)
         right_layout.addStretch(1)
 
@@ -271,7 +265,9 @@ class InstallPage(QWidget):
         columns.addWidget(right_col, 1)
         toolbox_layout.addLayout(columns)
 
-        self.carsettings_check.toggled.connect(self.carsettings_selector.setVisible)
+        self.carsettings_check = QCheckBox("同时下载并推送原生系统设置（推荐）")
+        toolbox_layout.addSpacing(4)
+        toolbox_layout.addWidget(self.carsettings_check)
         self.toolbox_selector.online_radio.toggled.connect(self._update_mode_hint)
         options_card.add(self.toolbox_info)
 
