@@ -151,8 +151,10 @@ class FilesPage(QWidget):
         self.status_label.setText(f"正在读取 {remote} …")
 
         def work(progress):
+            # 末尾加斜杠，让 /sdcard 这类符号链接目录列出目标目录内容而不是链接本身
+            list_target = "/" if remote == "/" else remote.rstrip("/") + "/"
             res = self.host.adb.run(
-                ["shell", f"ls -la {parsers.shell_quote(remote)}"],
+                ["shell", f"ls -la {parsers.shell_quote(list_target)}"],
                 serial=serial,
                 timeout=20,
                 log=False,
@@ -230,7 +232,7 @@ class FilesPage(QWidget):
         if row < 0 or row >= len(self.entries):
             return
         entry = self.entries[row]
-        if entry["kind"] == "dir":
+        if entry["kind"] in ("dir", "link"):
             self.load_dir(self._full_path(entry["name"]))
 
     # ---------- 上传 ----------
