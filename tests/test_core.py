@@ -142,6 +142,21 @@ class DiscoveryFilterTests(unittest.TestCase):
 """
         self.assertEqual(discovery.parse_arp_hotspot_ips(text), ["192.168.137.20", "192.168.137.10"])
 
+    def test_scan_open_ports(self):
+        import socket
+
+        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        port = server.getsockname()[1]
+        try:
+            found = discovery.scan_open_ports(
+                "127.0.0.1", port_start=port - 1, port_end=port + 1, workers=2, timeout=0.1
+            )
+            self.assertEqual(found, [port])
+        finally:
+            server.close()
+
 
 class InstallResultTests(unittest.TestCase):
     def test_success(self):

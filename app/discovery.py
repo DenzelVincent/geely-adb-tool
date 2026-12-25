@@ -16,6 +16,9 @@ from .adb import CREATE_NO_WINDOW, AdbClient
 
 HOTSPOT_SUBNET_PREFIX = "192.168.137."
 ADB_PORT = 5555
+WIRELESS_DEBUG_PORT_START = 32768
+WIRELESS_DEBUG_PORT_END = 60999
+PORT_SCAN_TTL = 30.0
 
 
 def scan_adb_hosts(
@@ -72,6 +75,33 @@ def arp_hotspot_ips(prefix: str = HOTSPOT_SUBNET_PREFIX) -> list[str]:
     return parse_arp_hotspot_ips(text, prefix)
 
 
+def scan_open_ports(
+    host: str,
+    port_start: int = WIRELESS_DEBUG_PORT_START,
+    port_end: int = WIRELESS_DEBUG_PORT_END,
+    workers: int = 512,
+    timeout: float = 0.06,
+) -> list[int]:
+    def probe(port: int) -> int | None:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            sock.settimeout(timeout)
+            if sock.connect_ex((host, port)) == 0:
+                return port
+        except OSError:
+            return None
+        finally:
+            sock.close()
+        return None
+
+    found: list[int] = []
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for port in pool.map(probe, range(port_start, port_end + 1)):
+            if port:
+                found.append(port)
+    return found
+
+
 def parse_mdns_services(text: str) -> list[str]:
     endpoints: list[str] = []
     for line in (text or "").splitlines():
@@ -110,6 +140,7 @@ class ConnectionWorker(QThread):
         self._hotspot_started_by_tool = False
         self._hotspot_status: dict[str, Any] = {}
         self._attempted: dict[str, float] = {}
+        self._port_scans: dict[str, tuple[float, list[int]]] = {}
         self._last_devices: list[dict[str, Any]] = []
         self._last_status: tuple[str, str] = ("", "")
         self._next_poll = 0.0
@@ -205,6 +236,7 @@ class ConnectionWorker(QThread):
         previous = self._mode
         self._mode = mode
         self._attempted.clear()
+        self._port_scans.clear()
         self._emit_devices([])
         self._last_status = ("", "")
 
@@ -328,12 +360,22 @@ class ConnectionWorker(QThread):
             error = status.get("error") or "不可用"
             self._set_status("error", f"热点未开启：{error}（可手动输入车机 IP 连接）")
 
+    def _wireless_debug_ports(self, ip: str, now: float) -> list[int]:
+        cached = self._port_scans.get(ip)
+        if cached and now - cached[0] < PORT_SCAN_TTL:
+            return cached[1]
+        ports = scan_open_ports(ip)
+        self._port_scans[ip] = (now, ports)
+        if ports:
+            joined = "、".join(str(port) for port in ports)
+            self._log("info", f"在 {ip} 发现开放端口：{joined}")
+        return ports
+
     def _scan_and_connect(self) -> None:
-        candidates: list[str] = []
-        for ip in arp_hotspot_ips():
-            if ip.endswith(".1"):
-                continue
-            candidates.append(f"{ip}:{ADB_PORT}")
+        if any(device.get("state") == "device" for device in self._last_devices):
+            return
+        hotspot_ips = [ip for ip in arp_hotspot_ips() if not ip.endswith(".1")]
+        candidates: list[str] = [f"{ip}:{ADB_PORT}" for ip in hotspot_ips]
         for ip in scan_adb_hosts():
             endpoint = f"{ip}:{ADB_PORT}"
             if endpoint not in candidates:
@@ -348,13 +390,22 @@ class ConnectionWorker(QThread):
                 if endpoint not in candidates:
                     candidates.append(endpoint)
 
-        connected_serials = {
-            device.get("serial") for device in self._last_devices if device.get("state") == "device"
-        }
         now = time.monotonic()
+        if self._connect_candidates(candidates, now):
+            return
+        # 5555 不通时，再探测无线调试的随机端口
+        extra: list[str] = []
+        for ip in hotspot_ips:
+            for port in self._wireless_debug_ports(ip, now):
+                endpoint = f"{ip}:{port}"
+                if endpoint not in candidates:
+                    extra.append(endpoint)
+        if extra:
+            self._connect_candidates(extra, time.monotonic())
+
+    def _connect_candidates(self, candidates: list[str], now: float) -> bool:
+        connected_any = False
         for endpoint in candidates:
-            if endpoint in connected_serials:
-                continue
             last = self._attempted.get(endpoint, 0.0)
             if now - last < 8.0:
                 continue
@@ -365,8 +416,10 @@ class ConnectionWorker(QThread):
             if "connected to" in text or "already connected" in text:
                 self._log("ok", f"已自动连接车机：{endpoint}")
                 self._next_poll = 0.0
+                connected_any = True
             else:
                 self._log("out", f"{endpoint} 连接未成功，稍后重试")
+        return connected_any
 
     def _cleanup(self) -> None:
         try:

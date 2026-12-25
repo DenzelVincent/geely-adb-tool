@@ -214,7 +214,7 @@ class MainWindow(QMainWindow):
         manual_label = QLabel("手动连接车机 IP：")
         manual_label.setObjectName("Muted")
         self.ip_edit = QLineEdit()
-        self.ip_edit.setPlaceholderText("例如 192.168.137.10，默认端口 5555")
+        self.ip_edit.setPlaceholderText("例如 192.168.137.10 或 192.168.137.10:40771（默认端口 5555）")
         self.ip_edit.setFixedWidth(230)
         self.ip_edit.returnPressed.connect(self._manual_connect)
         self.connect_btn = make_button("连接")
@@ -435,7 +435,7 @@ class MainWindow(QMainWindow):
                     "未发现车机设备。\n\n请确认：\n"
                     "1. 车机已连接本工具热点（顶部可查看 SSID 和密码）\n"
                     "2. 车机工程模式已打开【WiFi ADB】开关\n"
-                    "3. 如仍无法自动发现，可在顶部手动输入车机 IP 后点击【连接】"
+                    "3. 如仍无法自动发现，可在顶部手动输入车机 IP:端口（如 192.168.137.10:40771）后点击【连接】"
                 )
             else:
                 message = (
