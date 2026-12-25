@@ -297,6 +297,74 @@ class ScanRoundTests(unittest.TestCase):
         self.assertTrue(worker._scan_timed_out)
 
 
+class DownloaderTests(unittest.TestCase):
+    def _serve(self, body: bytes, status: int = 200) -> str:
+        import http.server
+        import threading
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                if status == 200:
+                    self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_address[1]}/GeelyToolbox.apk"
+
+    def test_download_apk(self):
+        import pathlib
+        import tempfile
+
+        from app import downloader
+
+        body = b"PK\x03\x04" + b"x" * 1000
+        url = self._serve(body)
+        seen = []
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = pathlib.Path(tmp) / "GeelyToolbox.apk"
+            path = downloader.download_file(url, dest, progress=lambda done, total: seen.append((done, total)))
+            self.assertEqual(path, dest)
+            self.assertEqual(dest.read_bytes(), body)
+            self.assertTrue(seen and seen[-1][0] == len(body) and seen[-1][1] == len(body))
+            self.assertFalse(dest.with_name(dest.name + ".part").exists())
+
+    def test_reject_non_apk(self):
+        import pathlib
+        import tempfile
+
+        from app import downloader
+
+        url = self._serve(b"<html>not apk</html>")
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = pathlib.Path(tmp) / "bad.apk"
+            with self.assertRaises(RuntimeError):
+                downloader.download_file(url, dest)
+            self.assertFalse(dest.exists())
+            self.assertFalse(dest.with_name(dest.name + ".part").exists())
+
+    def test_http_error_cleanup(self):
+        import pathlib
+        import tempfile
+
+        from app import downloader
+
+        url = self._serve(b"not found", status=404)
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = pathlib.Path(tmp) / "missing.apk"
+            with self.assertRaises(Exception):
+                downloader.download_file(url, dest)
+            self.assertFalse(dest.exists())
+            self.assertFalse(dest.with_name(dest.name + ".part").exists())
+
+
 class AppSortTests(unittest.TestCase):
     def test_third_party_first_then_system(self):
         from app.ui.pages.apps_page import sort_apps

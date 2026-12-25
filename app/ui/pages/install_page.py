@@ -5,6 +5,7 @@ from typing import Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QCheckBox,
     QFileDialog,
     QHBoxLayout,
@@ -19,17 +20,29 @@ from PySide6.QtWidgets import (
 )
 
 from ..widgets import Card, FileDropList, make_button
-from ... import commands, parsers
+from ... import commands, downloader, parsers, paths
+
+GEELYTOOLBOX_URL = "https://dl.onepve.com/GeelyToolbox/GeelyToolbox.apk"
+CARSETTINGS_URL = "https://dl.onepve.com/GeelyToolbox/CarSettings_Android9_Geely_E02.apk"
+CARSETTINGS_NAME = "CarSettings_Android9_Geely_E02.apk"
 
 GUIDE_TEXT = (
+    "安装前准备：\n"
     "1. 车机【电话】拨号盘输入首页实时工程暗码 → 工程模式打开【WiFi ADB】开关\n"
     "2. 顶部切换到【WiFi ADB】，车机连接工具热点（或车机连手机热点后手动输入车机 IP）\n"
     "3. 首次连接若车机弹出“允许 USB 调试”，请在车机屏幕点允许\n"
     "4. 打开【应用管理】，搜索“商店”，停用吉利官方应用商店（建议先清除数据再停用）\n"
     "5. 打开【基础命令】重启车机，等待车机重新开机后重新连接\n"
     "6. 重新连接后执行白名单放行：setprop sys.jsbd.apk_verify 1（本页勾选可自动执行）\n"
-    "7. 本页选择 GeelyToolbox.apk → 推送到 /sdcard/Download → 在车机【原生文件管理器】进 Download 点击安装\n"
-    "注意：GeelyToolbox 必须通过车机原生安装器点击安装，不要在 ADB 中静默安装，以免空调弹窗等原厂协议缺失。"
+    "7. 点击【下载并推送到车机】自动从官方直链下载 GeelyToolbox.apk 并推送到 /sdcard/Download，"
+    "再到车机【原生文件管理器】进 Download 点击安装。"
+    "严禁 ADB 静默安装，以免空调弹窗等原厂协议缺失。\n"
+    "初次运行与初始化配置（安装好助手后必看）：\n"
+    "1. 首次打开缤越助手，按引导授予悬浮窗权限、开机自启与无障碍服务。\n"
+    "2. 强烈建议第一个安装「原生系统设置」CarSettings_Android9_Geely_E02.apk（本页可勾选同时下载推送），"
+    "装好后可在完整原生设置里管理后台、停用/冻结应用、开权限、进开发者选项、连原生蓝牙；"
+    "其他车型不做兼容保证。\n"
+    "3. 进入【系统与外观】→【桌面胶囊悬浮】，开启电压与车速监测胶囊，随时查看小电瓶健康度。"
 )
 
 
@@ -39,6 +52,7 @@ class InstallPage(QWidget):
         self.host = host
         self.files: list[str] = []
         self._busy = False
+        self.mode = "normal"
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -51,21 +65,39 @@ class InstallPage(QWidget):
         layout.setContentsMargins(22, 18, 22, 18)
         layout.setSpacing(14)
 
+        header = QHBoxLayout()
         title = QLabel("安装应用")
         title.setObjectName("PageTitle")
-        layout.addWidget(title)
+        self.normal_mode_btn = make_button("安装普通应用", "ModeButton")
+        self.normal_mode_btn.setCheckable(True)
+        self.normal_mode_btn.setChecked(True)
+        self.toolbox_mode_btn = make_button("安装 GeelyToolbox", "ModeButton")
+        self.toolbox_mode_btn.setCheckable(True)
+        self.mode_group = QButtonGroup(self)
+        self.mode_group.setExclusive(True)
+        self.mode_group.addButton(self.normal_mode_btn)
+        self.mode_group.addButton(self.toolbox_mode_btn)
+        self.normal_mode_btn.clicked.connect(lambda: self._switch_mode("normal"))
+        self.toolbox_mode_btn.clicked.connect(lambda: self._switch_mode("toolbox"))
+        header.addWidget(title)
+        header.addSpacing(12)
+        header.addWidget(self.normal_mode_btn)
+        header.addWidget(self.toolbox_mode_btn)
+        header.addStretch(1)
+        layout.addLayout(header)
 
         # GeelyToolbox 引导
-        guide_card = Card("GeelyToolbox 安装引导（官方推荐流程）")
+        self.guide_card = Card("GeelyToolbox 安装引导（官方推荐流程）")
         guide = QLabel(GUIDE_TEXT)
         guide.setWordWrap(True)
         guide.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         guide.setStyleSheet("line-height: 150%;")
-        guide_card.add(guide)
-        layout.addWidget(guide_card)
+        self.guide_card.add(guide)
+        layout.addWidget(self.guide_card)
 
         # 安装包选择
-        files_card = Card("选择安装包")
+        self.files_card = Card("选择安装包")
+        files_card = self.files_card
         self.drop_list = FileDropList()
         self.drop_list.setMinimumHeight(110)
         self.drop_list.setToolTip("可拖拽 .apk 文件到此处，或点击“添加 APK”")
@@ -108,6 +140,29 @@ class InstallPage(QWidget):
         options_card.add(self.push_hint)
         options_card.add(self.silent_radio)
         options_card.add(self.silent_hint)
+
+        self.toolbox_info = QWidget()
+        toolbox_layout = QVBoxLayout(self.toolbox_info)
+        toolbox_layout.setContentsMargins(0, 0, 0, 0)
+        toolbox_layout.setSpacing(6)
+        self.url_label = QLabel(f"下载地址：{GEELYTOOLBOX_URL}")
+        self.url_label.setObjectName("Muted")
+        self.url_label.setWordWrap(True)
+        self.url_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        toolbox_layout.addWidget(self.url_label)
+        toolbox_hint = QLabel(
+            "默认从官方直链下载最新 GeelyToolbox.apk 并推送到 /sdcard/Download，"
+            "随后在车机【原生文件管理器】的 Download 目录点击安装（不会静默安装）。"
+        )
+        toolbox_hint.setObjectName("Muted")
+        toolbox_hint.setWordWrap(True)
+        toolbox_layout.addWidget(toolbox_hint)
+        self.carsettings_check = QCheckBox(
+            f"同时下载并推送原生系统设置（推荐）：{CARSETTINGS_NAME}"
+        )
+        self.carsettings_check.setToolTip(f"下载地址：{CARSETTINGS_URL}")
+        toolbox_layout.addWidget(self.carsettings_check)
+        options_card.add(self.toolbox_info)
 
         self.whitelist_check = QCheckBox("执行前先运行白名单放行：setprop sys.jsbd.apk_verify 1")
         self.whitelist_check.setChecked(True)
@@ -194,7 +249,31 @@ class InstallPage(QWidget):
         else:
             self.file_count_label.setText("未选择安装包")
 
+    def _switch_mode(self, mode: str) -> None:
+        if mode == self.mode:
+            return
+        self.mode = mode
+        self.normal_mode_btn.setChecked(mode == "normal")
+        self.toolbox_mode_btn.setChecked(mode == "toolbox")
+        self.result_text.clear()
+        self.progress.setRange(0, 100)
+        self.progress.setValue(0)
+        self.status_label.setText("就绪")
+        self._update_mode_hint()
+        self.host.log("info", f"安装模式切换为：{'GeelyToolbox' if mode == 'toolbox' else '普通应用'}")
+
     def _update_mode_hint(self) -> None:
+        toolbox = self.mode == "toolbox"
+        self.guide_card.setVisible(toolbox)
+        self.files_card.setVisible(not toolbox)
+        self.toolbox_info.setVisible(toolbox)
+        self.push_radio.setVisible(not toolbox)
+        self.silent_radio.setVisible(not toolbox)
+        if toolbox:
+            self.push_hint.setVisible(False)
+            self.silent_hint.setVisible(False)
+            self.start_btn.setText("下载并推送到车机")
+            return
         pushing = self.push_radio.isChecked()
         self.push_hint.setVisible(pushing)
         self.silent_hint.setVisible(not pushing)
@@ -204,15 +283,17 @@ class InstallPage(QWidget):
     def _start(self) -> None:
         if self._busy:
             return
-        if not self.files:
+        toolbox_mode = self.mode == "toolbox"
+        if not toolbox_mode and not self.files:
             self.host.warn("未选择安装包", "请先添加至少一个 APK 文件。")
             return
         serial = self.host.require_device()
         if not serial:
             return
         files = list(self.files)
-        push_mode = self.push_radio.isChecked()
+        push_mode = True if toolbox_mode else self.push_radio.isChecked()
         whitelist = self.whitelist_check.isChecked()
+        include_carsettings = toolbox_mode and self.carsettings_check.isChecked()
 
         self._busy = True
         self.start_btn.setEnabled(False)
@@ -233,6 +314,53 @@ class InstallPage(QWidget):
             if push_mode:
                 progress("确保 /sdcard/Download 目录存在…")
                 adb.run(["shell", "mkdir -p /sdcard/Download"], serial=serial, timeout=10, log=True)
+
+            if toolbox_mode:
+                download_dir = paths.app_data_dir() / "downloads"
+                specs = [("GeelyToolbox.apk", GEELYTOOLBOX_URL, download_dir / "GeelyToolbox.apk")]
+                if include_carsettings:
+                    specs.append((CARSETTINGS_NAME, CARSETTINGS_URL, download_dir / CARSETTINGS_NAME))
+                for name, url, dest in specs:
+                    progress(f"正在下载 {name} …")
+                    state = {"pct": -1, "mb": -1}
+
+                    def on_download(done: int, total: int, name=name, state=state) -> None:
+                        if total:
+                            pct = min(100, done * 100 // total)
+                            if pct != state["pct"]:
+                                state["pct"] = pct
+                                progress(
+                                    f"正在下载 {name}：{pct}%（{done / 1048576:.1f} / {total / 1048576:.1f} MB）"
+                                )
+                        else:
+                            mb = done // 1048576
+                            if mb != state["mb"]:
+                                state["mb"] = mb
+                                progress(f"正在下载 {name}：已下载 {mb} MB")
+
+                    try:
+                        local = downloader.download_file(url, dest, progress=on_download)
+                    except Exception as exc:
+                        message = f"下载失败：{exc}"
+                        progress(f"{name} {message}")
+                        results.append((name, False, message))
+                        continue
+                    progress(f"已下载 {name}（{self._file_size_text(str(local))}），正在推送…")
+                    res = adb.run_stream(
+                        ["push", str(local), commands.DOWNLOAD_DIR + "/"],
+                        serial=serial,
+                        timeout=300,
+                        on_line=lambda line, name=name: progress(f"推送 {name}：{line.strip()}" if line.strip() else ""),
+                    )
+                    text = res.output.lower()
+                    ok = res.ok and ("1 file pushed" in text or "skipped" in text or "file pushed" in text or "bytes" in text)
+                    if ok:
+                        message = f"已下载并推送到 {commands.DOWNLOAD_DIR}/{name}，请在车机原生文件管理器点击安装"
+                    else:
+                        message = res.output or "推送失败"
+                    results.append((name, ok, message))
+                return results
+
             for index, local in enumerate(files, 1):
                 name = os.path.basename(local)
                 prefix = f"[{index}/{len(files)}] "
