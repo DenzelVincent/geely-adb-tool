@@ -297,6 +297,44 @@ class ScanRoundTests(unittest.TestCase):
         self.assertTrue(worker._scan_timed_out)
 
 
+class HotspotRecoveryTests(unittest.TestCase):
+    OFF = {"available": True, "state": "off", "ssid": "", "password": "", "client_count": 0, "error": ""}
+    ON = {
+        "available": True,
+        "state": "on",
+        "ssid": "Geely-ADB-Tool",
+        "password": "12345678",
+        "client_count": 0,
+        "error": "",
+    }
+
+    def test_refresh_restarts_turned_off_hotspot(self):
+        from unittest import mock
+
+        worker = discovery.ConnectionWorker(_FakeAdb([]), mode="wifi")
+        worker._hotspot_status = self.ON
+        with mock.patch.object(discovery.hotspot, "get_status", return_value=self.OFF), mock.patch.object(
+            discovery.hotspot, "start_hotspot", return_value=(True, "热点已开启", self.ON)
+        ) as start:
+            worker._refresh_hotspot_status()
+        start.assert_called_once()
+        self.assertEqual(worker._hotspot_status.get("state"), "on")
+        self.assertNotEqual(worker._last_status[0], "error")
+
+    def test_timeout_status_preserved_after_hotspot_restart(self):
+        from unittest import mock
+
+        worker = discovery.ConnectionWorker(_FakeAdb([]), mode="wifi")
+        worker._scan_timed_out = True
+        worker._last_status = ("error", "1 分钟内未扫描到设备")
+        with mock.patch.object(discovery.hotspot, "get_status", return_value=self.OFF), mock.patch.object(
+            discovery.hotspot, "start_hotspot", return_value=(True, "热点已开启", self.ON)
+        ):
+            worker._refresh_hotspot_status()
+        self.assertEqual(worker._last_status, ("error", "1 分钟内未扫描到设备"))
+        self.assertEqual(worker._hotspot_status.get("state"), "on")
+
+
 class DownloaderTests(unittest.TestCase):
     def _serve(self, body: bytes, status: int = 200) -> str:
         import http.server

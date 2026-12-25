@@ -162,6 +162,8 @@ class ConnectionWorker(QThread):
         self._scan_deadline = 0.0
         self._scan_timed_out = False
         self._scan_had_devices = False
+        self._next_hotspot_restart = 0.0
+        self._hotspot_restart_logged = False
 
     # ---------- 外部调用（线程安全） ----------
     def request_wired(self) -> None:
@@ -301,6 +303,7 @@ class ConnectionWorker(QThread):
                 self._next_poll = 0.0
                 self._next_scan = 0.0
                 self._next_hotspot = 0.0
+                self._next_hotspot_restart = 0.0
 
     def _apply_mode(self, mode: str, initial: bool = False) -> None:
         previous = self._mode
@@ -361,6 +364,20 @@ class ConnectionWorker(QThread):
 
     def _refresh_hotspot_status(self) -> None:
         status = hotspot.get_status()
+        now = time.monotonic()
+        if status.get("state") != "on" and self._mode == "wifi" and now >= self._next_hotspot_restart:
+            ok, message, restarted = hotspot.start_hotspot()
+            if ok:
+                status = restarted
+                self._hotspot_restart_logged = False
+                self._log("ok", f"热点已关闭，已自动重新开启：{message}")
+            else:
+                self._next_hotspot_restart = now + 10.0
+                if not self._hotspot_restart_logged:
+                    self._hotspot_restart_logged = True
+                    self._log("err", f"重新开启热点失败：{message}")
+                if restarted:
+                    status = restarted
         if status != self._hotspot_status:
             self._emit_hotspot(status)
         if status.get("state") != "on" and not self._scan_timed_out:
