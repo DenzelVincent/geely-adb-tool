@@ -383,8 +383,8 @@ class InstallPage(QWidget):
             self.start_btn.setText("推送到车机" if local else "下载并推送到车机")
             return
         pushing = self.push_radio.isChecked()
-        self.push_hint.setVisible(pushing)
-        self.silent_hint.setVisible(not pushing)
+        self.push_hint.setVisible(True)
+        self.silent_hint.setVisible(True)
         self.start_btn.setText("开始推送到车机" if pushing else "开始静默安装")
 
     # ---------- 执行 ----------
